@@ -98,7 +98,13 @@ fun GlassCard(
     } else {
         tokens.cardBorder
     }
-    val shadowDp = if (!tokens.atmosphere.softShadowsEnabled) 0.dp else if (elevated) 10.dp else 4.dp
+    val shadowIntensity = tokens.atmosphere.cardShadowIntensity.coerceIn(0f, 1f)
+    val shadowDp = if (shadowIntensity <= 0.02f) {
+        0.dp
+    } else {
+        ((if (elevated) 14f else 6f) * shadowIntensity).dp
+    }
+    val shadowAlpha = (0.15f + 0.55f * shadowIntensity).coerceIn(0f, 0.75f)
 
     Box(
         modifier = modifier
@@ -109,8 +115,8 @@ fun GlassCard(
             .shadow(
                 elevation = shadowDp,
                 shape = shape,
-                ambientColor = Color.Black.copy(alpha = 0.55f),
-                spotColor = Color.Black.copy(alpha = 0.55f)
+                ambientColor = Color.Black.copy(alpha = shadowAlpha),
+                spotColor = Color.Black.copy(alpha = shadowAlpha)
             )
             .clip(shape)
             .background(bg)

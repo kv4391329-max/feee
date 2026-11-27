@@ -346,6 +346,9 @@ data class ReminderEntity(
     val notes: String = "",
     val dueEpochDay: Long? = null,
     val priority: Int = 1, // 0 = Низкий, 1 = Обычный, 2 = Высокий
+    val notifyEnabled: Boolean = false,
+    val notifyHour: Int = 9,
+    val notifyMinute: Int = 0,
     val isDone: Boolean = false,
     val createdAtMillis: Long = System.currentTimeMillis(),
     val completedAtMillis: Long? = null

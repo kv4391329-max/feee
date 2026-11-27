@@ -2,6 +2,7 @@ package com.example.feature.projects
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -12,6 +13,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -45,6 +47,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogProperties
 import com.example.core.designsystem.EmptyStateCard
 import com.example.core.designsystem.GlassButton
 import com.example.core.designsystem.GlassCard
@@ -124,120 +127,149 @@ fun ProjectsScreen(
         projects.filter { it.isArchived == showArchived }
     }
 
-    LazyColumn(
-        modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        item(key = "proj_header") {
-            SectionHeader(
-                title = "Projects",
-                subtitle = "Цели, этапы, сроки и финансы проектов",
-                trailing = {
-                    GlassButton(
-                        text = "Создать",
-                        icon = Icons.Rounded.Add,
-                        onClick = { showCreateDialog = true },
-                        modifier = Modifier.testTag("create_project_button")
+    val projectCardContent: @Composable (ProjectEntity, Modifier) -> Unit = { proj, cardMod ->
+        val pMilestones = milestones.filter { it.projectId == proj.id }
+        val pActions = actions.filter { it.projectId == proj.id }
+        val totalTasks = pMilestones.size + pActions.size
+        val doneTasks = pMilestones.count { it.isDone } + pActions.count { it.isDone }
+        val progress = if (totalTasks > 0) doneTasks.toFloat() / totalTasks.toFloat() else 0f
+
+        GlassCard(
+            onClick = { selectedProjectId = proj.id },
+            modifier = cardMod
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = proj.category,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = tokens.accent
+                    )
+                    Text(
+                        text = daysRemainingText(proj.targetEpochDay),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = tokens.textSecondary
                     )
                 }
-            )
-        }
-
-        item(key = "proj_filter") {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                GlassChip(
-                    label = "Активные (${projects.count { !it.isArchived }})",
-                    selected = !showArchived,
-                    onClick = { showArchived = false }
+                Text(
+                    text = proj.title,
+                    style = MaterialTheme.typography.titleLarge,
+                    color = tokens.textPrimary
                 )
-                GlassChip(
-                    label = "Архив (${projects.count { it.isArchived }})",
-                    selected = showArchived,
-                    onClick = { showArchived = true }
+                if (proj.description.isNotBlank()) {
+                    Text(
+                        text = proj.description,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = tokens.textSecondary,
+                        maxLines = 2
+                    )
+                }
+                LinearProgressIndicator(
+                    progress = { progress },
+                    color = tokens.accent,
+                    trackColor = Color.White.copy(alpha = 0.12f),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(6.dp)
+                        .clip(RoundedCornerShape(4.dp))
                 )
-            }
-        }
-
-        if (visibleProjects.isEmpty()) {
-            item(key = "proj_empty") {
-                EmptyStateCard(
-                    icon = McIcons.Projects,
-                    title = if (showArchived) "Архив проектов пуст" else "Нет активных проектов",
-                    description = "Создайте проект с этапами, дедлайнами, материалами и бюджетом.",
-                    actionLabel = if (showArchived) null else "Новый проект",
-                    onAction = if (showArchived) null else ({ showCreateDialog = true })
-                )
-            }
-        } else {
-            items(visibleProjects, key = { it.id }) { proj ->
-                val pMilestones = milestones.filter { it.projectId == proj.id }
-                val pActions = actions.filter { it.projectId == proj.id }
-                val totalTasks = pMilestones.size + pActions.size
-                val doneTasks = pMilestones.count { it.isDone } + pActions.count { it.isDone }
-                val progress = if (totalTasks > 0) doneTasks.toFloat() / totalTasks.toFloat() else 0f
-
-                GlassCard(
-                    onClick = { selectedProjectId = proj.id },
-                    modifier = Modifier.fillMaxWidth()
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = proj.category,
-                                style = MaterialTheme.typography.labelMedium,
-                                color = tokens.accent
-                            )
-                            Text(
-                                text = daysRemainingText(proj.targetEpochDay),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = tokens.textSecondary
-                            )
-                        }
+                    Text(
+                        text = "Прогресс: ${(progress * 100).toInt()}% ($doneTasks/$totalTasks)",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = tokens.textSecondary
+                    )
+                    if (proj.budgetNeeded > 0) {
                         Text(
-                            text = proj.title,
-                            style = MaterialTheme.typography.titleLarge,
-                            color = tokens.textPrimary
+                            text = "${proj.budgetInvested.toInt()} / ${proj.budgetNeeded.toInt()} ${proj.currency}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = tokens.textMuted
                         )
-                        if (proj.description.isNotBlank()) {
-                            Text(
-                                text = proj.description,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = tokens.textSecondary,
-                                maxLines = 2
-                            )
+                    }
+                }
+            }
+        }
+    }
+
+    BoxWithConstraints(
+        modifier = modifier.fillMaxSize(),
+        contentAlignment = Alignment.TopCenter
+    ) {
+        val isWide = maxWidth >= 820.dp
+
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .widthIn(max = 1280.dp),
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            item(key = "proj_header") {
+                SectionHeader(
+                    title = "Projects",
+                    subtitle = "Цели, этапы, сроки и финансы проектов",
+                    trailing = {
+                        GlassButton(
+                            text = "Создать",
+                            icon = Icons.Rounded.Add,
+                            onClick = { showCreateDialog = true },
+                            modifier = Modifier.testTag("create_project_button")
+                        )
+                    }
+                )
+            }
+
+            item(key = "proj_filter") {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    GlassChip(
+                        label = "Активные (${projects.count { !it.isArchived }})",
+                        selected = !showArchived,
+                        onClick = { showArchived = false }
+                    )
+                    GlassChip(
+                        label = "Архив (${projects.count { it.isArchived }})",
+                        selected = showArchived,
+                        onClick = { showArchived = true }
+                    )
+                }
+            }
+
+            if (visibleProjects.isEmpty()) {
+                item(key = "proj_empty") {
+                    EmptyStateCard(
+                        icon = McIcons.Projects,
+                        title = if (showArchived) "Архив проектов пуст" else "Нет активных проектов",
+                        description = "Создайте проект с этапами, дедлайнами, материалами и бюджетом.",
+                        actionLabel = if (showArchived) null else "Новый проект",
+                        onAction = if (showArchived) null else ({ showCreateDialog = true })
+                    )
+                }
+            } else if (isWide) {
+                val chunked = visibleProjects.chunked(2)
+                items(chunked, key = { row -> "proj_row_${row.first().id}" }) { rowItems ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(16.dp),
+                        verticalAlignment = Alignment.Top
+                    ) {
+                        rowItems.forEach { proj ->
+                            projectCardContent(proj, Modifier.weight(1f))
                         }
-                        LinearProgressIndicator(
-                            progress = { progress },
-                            color = tokens.accent,
-                            trackColor = Color.White.copy(alpha = 0.12f),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(6.dp)
-                                .clip(RoundedCornerShape(4.dp))
-                        )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text(
-                                text = "Прогресс: ${(progress * 100).toInt()}% ($doneTasks/$totalTasks)",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = tokens.textSecondary
-                            )
-                            if (proj.budgetNeeded > 0) {
-                                Text(
-                                    text = "${proj.budgetInvested.toInt()} / ${proj.budgetNeeded.toInt()} ${proj.currency}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = tokens.textMuted
-                                )
-                            }
+                        if (rowItems.size == 1) {
+                            Spacer(modifier = Modifier.weight(1f))
                         }
                     }
+                }
+            } else {
+                items(visibleProjects, key = { it.id }) { proj ->
+                    projectCardContent(proj, Modifier.fillMaxWidth())
                 }
             }
         }
@@ -302,11 +334,19 @@ private fun ProjectDetailScreen(
             .format(DateTimeFormatter.ofPattern("dd.MM.yyyy"))
     }
 
-    LazyColumn(
+    BoxWithConstraints(
         modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        contentAlignment = Alignment.TopCenter
     ) {
+        val isWide = maxWidth >= 820.dp
+
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .widthIn(max = 1280.dp),
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
         item(key = "detail_top") {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -395,9 +435,8 @@ private fun ProjectDetailScreen(
             }
         }
 
-        // Milestones
-        item(key = "milestones_section") {
-            GlassCard(modifier = Modifier.fillMaxWidth()) {
+        val milestonesCard: @Composable (Modifier) -> Unit = { cardMod ->
+            GlassCard(modifier = cardMod) {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
                         text = "Этапы к цели",
@@ -456,9 +495,8 @@ private fun ProjectDetailScreen(
             }
         }
 
-        // Scheduled Actions
-        item(key = "actions_section") {
-            GlassCard(modifier = Modifier.fillMaxWidth()) {
+        val actionsCard: @Composable (Modifier) -> Unit = { cardMod ->
+            GlassCard(modifier = cardMod) {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
                         text = "Запланированные действия со сроками",
@@ -529,9 +567,8 @@ private fun ProjectDetailScreen(
             }
         }
 
-        // Finances of project
-        item(key = "finances_section") {
-            GlassCard(modifier = Modifier.fillMaxWidth()) {
+        val financesCard: @Composable (Modifier) -> Unit = { cardMod ->
+            GlassCard(modifier = cardMod) {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -595,9 +632,8 @@ private fun ProjectDetailScreen(
             }
         }
 
-        // Notes & Materials
-        item(key = "notes_section") {
-            GlassCard(modifier = Modifier.fillMaxWidth()) {
+        val notesCard: @Composable (Modifier) -> Unit = { cardMod ->
+            GlassCard(modifier = cardMod) {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -649,6 +685,35 @@ private fun ProjectDetailScreen(
                 }
             }
         }
+
+        if (isWide) {
+            item(key = "detail_wide_tasks") {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    verticalAlignment = Alignment.Top
+                ) {
+                    milestonesCard(Modifier.weight(1f))
+                    actionsCard(Modifier.weight(1f))
+                }
+            }
+            item(key = "detail_wide_resources") {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    verticalAlignment = Alignment.Top
+                ) {
+                    financesCard(Modifier.weight(1f))
+                    notesCard(Modifier.weight(1f))
+                }
+            }
+        } else {
+            item(key = "milestones_section") { milestonesCard(Modifier.fillMaxWidth()) }
+            item(key = "actions_section") { actionsCard(Modifier.fillMaxWidth()) }
+            item(key = "finances_section") { financesCard(Modifier.fillMaxWidth()) }
+            item(key = "notes_section") { notesCard(Modifier.fillMaxWidth()) }
+        }
+        }
     }
 
     if (showEditProjectDialog) {
@@ -668,12 +733,16 @@ private fun ProjectDetailScreen(
         var nLink by remember { mutableStateOf("") }
         AlertDialog(
             onDismissRequest = { showNoteDialog = false },
+            properties = DialogProperties(usePlatformDefaultWidth = false),
+            modifier = Modifier
+                .fillMaxWidth(0.92f)
+                .widthIn(max = 600.dp),
             title = { Text("Материал проекта") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(value = nTitle, onValueChange = { nTitle = it }, label = { Text("Заголовок") }, singleLine = true)
-                    OutlinedTextField(value = nBody, onValueChange = { nBody = it }, label = { Text("Текст") }, minLines = 2)
-                    OutlinedTextField(value = nLink, onValueChange = { nLink = it }, label = { Text("Ссылка / источник") }, singleLine = true)
+                    OutlinedTextField(value = nTitle, onValueChange = { nTitle = it }, label = { Text("Заголовок") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = nBody, onValueChange = { nBody = it }, label = { Text("Текст") }, minLines = 2, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = nLink, onValueChange = { nLink = it }, label = { Text("Ссылка / источник") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 }
             },
             confirmButton = {
@@ -694,12 +763,16 @@ private fun ProjectDetailScreen(
         var eCat by remember { mutableStateOf("Материалы") }
         AlertDialog(
             onDismissRequest = { showExpenseDialog = false },
+            properties = DialogProperties(usePlatformDefaultWidth = false),
+            modifier = Modifier
+                .fillMaxWidth(0.92f)
+                .widthIn(max = 600.dp),
             title = { Text("Статья расхода") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(value = eTitle, onValueChange = { eTitle = it }, label = { Text("Название") }, singleLine = true)
-                    OutlinedTextField(value = eAmount, onValueChange = { eAmount = it }, label = { Text("Сумма") }, singleLine = true)
-                    OutlinedTextField(value = eCat, onValueChange = { eCat = it }, label = { Text("Статья") }, singleLine = true)
+                    OutlinedTextField(value = eTitle, onValueChange = { eTitle = it }, label = { Text("Название") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = eAmount, onValueChange = { eAmount = it }, label = { Text("Сумма") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = eCat, onValueChange = { eCat = it }, label = { Text("Статья") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 }
             },
             confirmButton = {
@@ -769,12 +842,16 @@ private fun ProjectEditorDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+        modifier = Modifier
+            .fillMaxWidth(0.92f)
+            .widthIn(max = 620.dp),
         title = { Text(if (initial == null) "Новый проект" else "Редактировать проект") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("Название") }, singleLine = true)
-                OutlinedTextField(value = desc, onValueChange = { desc = it }, label = { Text("Описание") }, minLines = 2)
-                OutlinedTextField(value = category, onValueChange = { category = it }, label = { Text("Категория") }, singleLine = true)
+                OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("Название") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = desc, onValueChange = { desc = it }, label = { Text("Описание") }, minLines = 2, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = category, onValueChange = { category = it }, label = { Text("Категория") }, singleLine = true, modifier = Modifier.fillMaxWidth())
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),

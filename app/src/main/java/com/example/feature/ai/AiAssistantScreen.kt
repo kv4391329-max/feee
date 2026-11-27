@@ -2,9 +2,11 @@ package com.example.feature.ai
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -30,6 +32,7 @@ import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
@@ -117,289 +120,287 @@ fun AiAssistantScreen(
 
     val isStreaming = generationState is AiGenerationState.Streaming
 
-    Column(
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
             .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        contentAlignment = Alignment.TopCenter
     ) {
-        // Header + actions
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            SectionHeader(
-                title = "ИИ-помощник",
-                subtitle = "Знает ваши цели, финансы, фокус и задачи",
-                modifier = Modifier.weight(1f)
-            )
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(
-                    onClick = onClearChat,
-                    modifier = Modifier
-                        .size(48.dp)
-                        .testTag("ai_clear_chat_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.DeleteSweep,
-                        contentDescription = "Очистить чат",
-                        tint = tokens.textSecondary
-                    )
-                }
-                IconButton(
-                    onClick = { showSettingsDialog = true },
-                    modifier = Modifier
-                        .size(48.dp)
-                        .testTag("ai_settings_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Tune,
-                        contentDescription = "Настройки ИИ",
-                        tint = tokens.accent
-                    )
-                }
-            }
-        }
+        val isWide = maxWidth >= 780.dp
+        val maxBubbleWidth = if (isWide) 640.dp else (maxWidth * 0.84f).coerceAtLeast(240.dp)
 
-        // Provider Switcher + Live Context Strip
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            GlassChip(
-                label = if (geminiApiKey.isBlank()) "Gemini (нужен ключ)" else "Gemini",
-                selected = provider == AiProviderMode.GEMINI,
-                onClick = {
-                    onSelectProvider(AiProviderMode.GEMINI)
-                    if (geminiApiKey.isBlank()) showSettingsDialog = true
-                },
-                modifier = Modifier.testTag("ai_provider_gemini")
-            )
-            GlassChip(
-                label = if (openAiApiKey.isBlank()) "ChatGPT (нужен ключ)" else "ChatGPT",
-                selected = provider == AiProviderMode.CHATGPT,
-                onClick = {
-                    onSelectProvider(AiProviderMode.CHATGPT)
-                    if (openAiApiKey.isBlank()) showSettingsDialog = true
-                },
-                modifier = Modifier.testTag("ai_provider_chatgpt")
-            )
-            Spacer(modifier = Modifier.weight(1f))
-            Surface(
-                shape = RoundedCornerShape(999.dp),
-                color = tokens.cardSurface,
-                border = BorderStroke(1.dp, tokens.cardBorder),
-                modifier = Modifier.clickable { showContextPreview = !showContextPreview }
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    Text(
-                        text = "Контекст",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = tokens.accent
-                    )
-                    Icon(
-                        imageVector = if (showContextPreview) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                        contentDescription = "Показать данные контекста",
-                        tint = tokens.accent,
-                        modifier = Modifier.size(16.dp)
-                    )
-                }
-            }
-        }
-
-        AnimatedVisibility(visible = showContextPreview) {
-            GlassCard(
-                contentPadding = PaddingValues(12.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(
-                        text = "Актуальная сводка передаётся ассистенту локально при запросе:",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = tokens.accent
-                    )
-                    Text(
-                        text = "Проектов: ${contextSnapshot.activeProjectsCount} · Напоминаний: ${contextSnapshot.pendingRemindersCount} · Фокус: ${contextSnapshot.focusMinutesToday}/${contextSnapshot.focusGoalMinutes} мин · Баланс: ${"%.0f".format(contextSnapshot.rubBalance)} ₽",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = tokens.textPrimary
-                    )
-                    Text(
-                        text = contextSnapshot.promptContext.lineSequence().take(8).joinToString("\n"),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = tokens.textSecondary,
-                        maxLines = 8,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-        }
-
-        if (generationState is AiGenerationState.Error) {
-            Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = tokens.danger.copy(alpha = 0.16f),
-                border = BorderStroke(1.dp, tokens.danger.copy(alpha = 0.5f)),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text(
-                    text = generationState.message,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = tokens.danger,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
-                )
-            }
-        }
-
-        // Conversation List
-        LazyColumn(
-            state = listState,
+        Column(
             modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-            contentPadding = PaddingValues(vertical = 4.dp)
+                .fillMaxSize()
+                .widthIn(max = 980.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            if (messages.isEmpty() && !isStreaming) {
-                item(key = "ai_welcome") {
-                    GlassCard(elevated = true, modifier = Modifier.fillMaxWidth()) {
-                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.AutoAwesome,
-                                    contentDescription = null,
-                                    tint = tokens.accent
-                                )
-                                Text(
-                                    text = "Персональный стратег",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = tokens.textPrimary
-                                )
-                            }
-                            Text(
-                                text = "Спросите про бюджет, приоритеты по проектам, прогресс в фокусе или попросите составить план действий на сегодня — ассистент уже видит все ваши актуальные записи.",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = tokens.textSecondary
-                            )
-                        }
-                    }
-                }
-            }
-
-            items(messages, key = { it.id }) { msg ->
-                AiMessageBubble(
-                    message = msg,
-                    onCopy = {
-                        clipboard.setText(AnnotatedString(msg.text))
-                        onShowMessage("Текст скопирован")
-                    },
-                    onSaveAsReminder = {
-                        val line = msg.text.lineSequence()
-                            .map { it.trim().trimStart('-', '*', '•', '1', '2', '3', '.', ' ') }
-                            .firstOrNull { it.length >= 4 }
-                            ?.take(120)
-                            ?: msg.text.take(120)
-                        onCreateReminderFromText(line)
-                        onShowMessage("Добавлено в «Напоминания»")
-                    }
+            // Header + actions
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                SectionHeader(
+                    title = "ИИ-помощник",
+                    subtitle = "Знает ваши цели, финансы, фокус и задачи",
+                    modifier = Modifier.weight(1f)
                 )
-            }
-
-            if (generationState is AiGenerationState.Streaming) {
-                item(key = "ai_streaming") {
-                    GlassCard(
-                        elevated = true,
-                        contentPadding = PaddingValues(14.dp),
-                        modifier = Modifier.fillMaxWidth()
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(
+                        onClick = onClearChat,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .testTag("ai_clear_chat_button")
                     ) {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(14.dp),
-                                    strokeWidth = 2.dp,
-                                    color = tokens.accent
-                                )
-                                Text(
-                                    text = "${provider.label} печатает...",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = tokens.accent
-                                )
-                            }
-                            if (generationState.partialText.isNotEmpty()) {
-                                Text(
-                                    text = generationState.partialText,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = tokens.textPrimary
-                                )
-                            }
-                        }
+                        Icon(
+                            imageVector = Icons.Rounded.DeleteSweep,
+                            contentDescription = "Очистить чат",
+                            tint = tokens.textSecondary
+                        )
+                    }
+                    IconButton(
+                        onClick = { showSettingsDialog = true },
+                        modifier = Modifier
+                            .size(48.dp)
+                            .testTag("ai_settings_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Tune,
+                            contentDescription = "Настройки ИИ",
+                            tint = tokens.accent
+                        )
                     }
                 }
             }
-        }
 
-        // Quick prompts
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(quickPrompts) { qp ->
+            // Provider Switcher + Live Context Strip
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 GlassChip(
-                    label = qp,
-                    selected = false,
+                    label = if (geminiApiKey.isBlank()) "Gemini (нужен ключ)" else "Gemini",
+                    selected = provider == AiProviderMode.GEMINI,
                     onClick = {
-                        if (!isStreaming) onSendPrompt(qp)
-                    }
+                        onSelectProvider(AiProviderMode.GEMINI)
+                        if (geminiApiKey.isBlank()) showSettingsDialog = true
+                    },
+                    modifier = Modifier.testTag("ai_provider_gemini")
                 )
+                GlassChip(
+                    label = if (openAiApiKey.isBlank()) "ChatGPT (нужен ключ)" else "ChatGPT",
+                    selected = provider == AiProviderMode.CHATGPT,
+                    onClick = {
+                        onSelectProvider(AiProviderMode.CHATGPT)
+                        if (openAiApiKey.isBlank()) showSettingsDialog = true
+                    },
+                    modifier = Modifier.testTag("ai_provider_chatgpt")
+                )
+                Spacer(modifier = Modifier.weight(1f))
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = tokens.cardSurface,
+                    border = BorderStroke(1.dp, tokens.cardBorder),
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .clickable { showContextPreview = !showContextPreview }
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            text = "Контекст",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = tokens.accent
+                        )
+                        Icon(
+                            imageVector = if (showContextPreview) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                            contentDescription = "Показать данные контекста",
+                            tint = tokens.accent,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                }
             }
-        }
 
-        // Input Composer
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            OutlinedTextField(
-                value = inputText,
-                onValueChange = { inputText = it },
-                placeholder = { Text("Спросить про цели, финансы, план...") },
-                maxLines = 4,
+            AnimatedVisibility(visible = showContextPreview) {
+                GlassCard(
+                    contentPadding = PaddingValues(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(
+                            text = "Актуальная сводка передаётся ассистенту локально при запросе:",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = tokens.accent
+                        )
+                        Text(
+                            text = "Проектов: ${contextSnapshot.activeProjectsCount} · Напоминаний: ${contextSnapshot.pendingRemindersCount} · Фокус: ${contextSnapshot.focusMinutesToday}/${contextSnapshot.focusGoalMinutes} мин · Баланс: ${"%.0f".format(contextSnapshot.rubBalance)} ₽",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = tokens.textPrimary
+                        )
+                        Text(
+                            text = contextSnapshot.promptContext.lineSequence().take(8).joinToString("\n"),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = tokens.textSecondary,
+                            maxLines = 8,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+
+            if (generationState is AiGenerationState.Error) {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = tokens.danger.copy(alpha = 0.16f),
+                    border = BorderStroke(1.dp, tokens.danger.copy(alpha = 0.5f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = generationState.message,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = tokens.danger,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+                    )
+                }
+            }
+
+            // Conversation List
+            LazyColumn(
+                state = listState,
                 modifier = Modifier
                     .weight(1f)
-                    .testTag("ai_prompt_input")
-            )
-            Surface(
-                shape = CircleShape,
-                color = if (inputText.isNotBlank() && !isStreaming) tokens.accent else tokens.cardSurfaceElevated,
-                border = BorderStroke(1.dp, tokens.cardBorder),
-                modifier = Modifier
-                    .size(50.dp)
-                    .clip(CircleShape)
-                    .clickable(enabled = inputText.isNotBlank() && !isStreaming) {
-                        val trimmed = inputText.trim()
-                        if (trimmed.isNotEmpty()) {
-                            inputText = ""
-                            onSendPrompt(trimmed)
+                    .fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                contentPadding = PaddingValues(vertical = 6.dp)
+            ) {
+                if (messages.isEmpty() && !isStreaming) {
+                    item(key = "ai_welcome") {
+                        GlassCard(elevated = true, modifier = Modifier.fillMaxWidth()) {
+                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(34.dp)
+                                            .clip(CircleShape)
+                                            .background(tokens.accent.copy(alpha = 0.18f)),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.AutoAwesome,
+                                            contentDescription = null,
+                                            tint = tokens.accent,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                    Text(
+                                        text = "Персональный стратег",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = tokens.textPrimary
+                                    )
+                                }
+                                Text(
+                                    text = "Спросите про бюджет, приоритеты по проектам, прогресс в фокусе или попросите составить план действий на сегодня — ассистент уже видит все ваши актуальные записи.",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = tokens.textSecondary
+                                )
+                            }
                         }
                     }
-                    .testTag("ai_send_button")
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.Send,
-                        contentDescription = "Отправить запрос",
-                        tint = if (inputText.isNotBlank() && !isStreaming) Color(0xFF0A0B10) else tokens.textMuted,
-                        modifier = Modifier.size(20.dp)
+                }
+
+                items(messages, key = { it.id }) { msg ->
+                    AiMessageBubble(
+                        message = msg,
+                        maxBubbleWidth = maxBubbleWidth,
+                        onCopy = {
+                            clipboard.setText(AnnotatedString(msg.text))
+                            onShowMessage("Текст скопирован")
+                        },
+                        onSaveAsReminder = {
+                            val line = msg.text.lineSequence()
+                                .map { it.trim().trimStart('-', '*', '•', '1', '2', '3', '.', ' ') }
+                                .firstOrNull { it.length >= 4 }
+                                ?.take(120)
+                                ?: msg.text.take(120)
+                            onCreateReminderFromText(line)
+                            onShowMessage("Добавлено в «Напоминания»")
+                        }
                     )
+                }
+
+                if (generationState is AiGenerationState.Streaming) {
+                    item(key = "ai_streaming") {
+                        AiStreamingBubble(
+                            providerLabel = provider.label,
+                            partialText = generationState.partialText,
+                            maxBubbleWidth = maxBubbleWidth
+                        )
+                    }
+                }
+            }
+
+            // Quick prompts
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(quickPrompts) { qp ->
+                    GlassChip(
+                        label = qp,
+                        selected = false,
+                        onClick = {
+                            if (!isStreaming) onSendPrompt(qp)
+                        }
+                    )
+                }
+            }
+
+            // Input Composer
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                OutlinedTextField(
+                    value = inputText,
+                    onValueChange = { inputText = it },
+                    placeholder = { Text("Спросить про цели, финансы, план...") },
+                    maxLines = 4,
+                    shape = RoundedCornerShape(20.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("ai_prompt_input")
+                )
+                Surface(
+                    shape = CircleShape,
+                    color = if (inputText.isNotBlank() && !isStreaming) tokens.accent else tokens.cardSurfaceElevated,
+                    border = BorderStroke(1.dp, tokens.cardBorder),
+                    modifier = Modifier
+                        .size(50.dp)
+                        .clip(CircleShape)
+                        .clickable(enabled = inputText.isNotBlank() && !isStreaming) {
+                            val trimmed = inputText.trim()
+                            if (trimmed.isNotEmpty()) {
+                                inputText = ""
+                                onSendPrompt(trimmed)
+                            }
+                        }
+                        .testTag("ai_send_button")
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.Send,
+                            contentDescription = "Отправить запрос",
+                            tint = if (inputText.isNotBlank() && !isStreaming) Color(0xFF0A0B10) else tokens.textMuted,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
                 }
             }
         }
@@ -418,7 +419,9 @@ fun AiAssistantScreen(
             title = { Text("Подключение ИИ") },
             text = {
                 Column(
-                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    modifier = Modifier
+                        .widthIn(max = 560.dp)
+                        .verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Text(
@@ -500,6 +503,7 @@ fun AiAssistantScreen(
 @Composable
 private fun AiMessageBubble(
     message: AiChatMessage,
+    maxBubbleWidth: androidx.compose.ui.unit.Dp,
     onCopy: () -> Unit,
     onSaveAsReminder: () -> Unit
 ) {
@@ -511,26 +515,55 @@ private fun AiMessageBubble(
             .format(DateTimeFormatter.ofPattern("HH:mm"))
     }
 
+    val bubbleShape = if (message.isUser) {
+        RoundedCornerShape(topStart = 20.dp, topEnd = 6.dp, bottomStart = 20.dp, bottomEnd = 20.dp)
+    } else {
+        RoundedCornerShape(topStart = 6.dp, topEnd = 20.dp, bottomStart = 20.dp, bottomEnd = 20.dp)
+    }
+
     Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = if (message.isUser) Arrangement.End else Arrangement.Start
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag(if (message.isUser) "ai_user_bubble_${message.id}" else "ai_assistant_bubble_${message.id}"),
+        horizontalArrangement = if (message.isUser) Arrangement.End else Arrangement.Start,
+        verticalAlignment = Alignment.Top
     ) {
+        if (!message.isUser) {
+            Surface(
+                shape = CircleShape,
+                color = tokens.accent.copy(alpha = 0.18f),
+                border = BorderStroke(1.dp, tokens.accent.copy(alpha = 0.48f)),
+                modifier = Modifier
+                    .padding(top = 2.dp, end = 8.dp)
+                    .size(34.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Rounded.AutoAwesome,
+                        contentDescription = message.providerLabel,
+                        tint = tokens.accent,
+                        modifier = Modifier.size(17.dp)
+                    )
+                }
+            }
+        }
+
         Surface(
-            shape = RoundedCornerShape(18.dp),
-            color = if (message.isUser) tokens.accent.copy(alpha = 0.18f) else tokens.cardSurfaceElevated,
+            shape = bubbleShape,
+            color = if (message.isUser) tokens.accent.copy(alpha = 0.22f) else tokens.cardSurfaceElevated,
             border = BorderStroke(
                 1.dp,
-                if (message.isUser) tokens.accent.copy(alpha = 0.45f) else tokens.cardBorder
+                if (message.isUser) tokens.accent.copy(alpha = 0.50f) else tokens.cardBorder
             ),
-            modifier = Modifier.widthIn(max = 560.dp)
+            shadowElevation = if (tokens.atmosphere.cardShadowIntensity > 0.05f) 4.dp else 0.dp,
+            modifier = Modifier.widthIn(min = 120.dp, max = maxBubbleWidth)
         ) {
             Column(
                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
@@ -554,16 +587,19 @@ private fun AiMessageBubble(
                 if (!message.isUser) {
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(top = 2.dp)
                     ) {
                         Surface(
                             shape = RoundedCornerShape(10.dp),
                             color = tokens.cardSurface,
                             border = BorderStroke(1.dp, tokens.cardBorder),
-                            modifier = Modifier.clickable(onClick = onCopy)
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable(onClick = onCopy)
                         ) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
@@ -581,10 +617,12 @@ private fun AiMessageBubble(
                             shape = RoundedCornerShape(10.dp),
                             color = tokens.accent.copy(alpha = 0.14f),
                             border = BorderStroke(1.dp, tokens.accent.copy(alpha = 0.35f)),
-                            modifier = Modifier.clickable(onClick = onSaveAsReminder)
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable(onClick = onSaveAsReminder)
                         ) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
@@ -598,6 +636,94 @@ private fun AiMessageBubble(
                             }
                         }
                     }
+                }
+            }
+        }
+
+        if (message.isUser) {
+            Surface(
+                shape = CircleShape,
+                color = tokens.accent.copy(alpha = 0.24f),
+                border = BorderStroke(1.dp, tokens.accent.copy(alpha = 0.52f)),
+                modifier = Modifier
+                    .padding(top = 2.dp, start = 8.dp)
+                    .size(34.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Rounded.Person,
+                        contentDescription = "Вы",
+                        tint = tokens.accent,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AiStreamingBubble(
+    providerLabel: String,
+    partialText: String,
+    maxBubbleWidth: androidx.compose.ui.unit.Dp
+) {
+    val tokens = LocalMcTheme.current
+    val bubbleShape = RoundedCornerShape(topStart = 6.dp, topEnd = 20.dp, bottomStart = 20.dp, bottomEnd = 20.dp)
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.Start,
+        verticalAlignment = Alignment.Top
+    ) {
+        Surface(
+            shape = CircleShape,
+            color = tokens.accent.copy(alpha = 0.18f),
+            border = BorderStroke(1.dp, tokens.accent.copy(alpha = 0.48f)),
+            modifier = Modifier
+                .padding(top = 2.dp, end = 8.dp)
+                .size(34.dp)
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = Icons.Rounded.AutoAwesome,
+                    contentDescription = providerLabel,
+                    tint = tokens.accent,
+                    modifier = Modifier.size(17.dp)
+                )
+            }
+        }
+
+        Surface(
+            shape = bubbleShape,
+            color = tokens.cardSurfaceElevated,
+            border = BorderStroke(1.dp, tokens.cardBorder),
+            modifier = Modifier.widthIn(min = 160.dp, max = maxBubbleWidth)
+        ) {
+            Column(
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(14.dp),
+                        strokeWidth = 2.dp,
+                        color = tokens.accent
+                    )
+                    Text(
+                        text = "$providerLabel печатает...",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = tokens.accent
+                    )
+                }
+                if (partialText.isNotEmpty()) {
+                    Text(
+                        text = partialText,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = tokens.textPrimary
+                    )
                 }
             }
         }

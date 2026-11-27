@@ -64,6 +64,7 @@ class UserPreferencesRepository(private val context: Context) {
         val ATM_CARD_CORNER_DP = intPreferencesKey("atm_card_corner_dp")
         val ATM_HIGH_CONTRAST_CARDS = booleanPreferencesKey("atm_high_contrast_cards")
         val ATM_SOFT_SHADOWS = booleanPreferencesKey("atm_soft_shadows")
+        val ATM_CARD_SHADOW_INTENSITY = floatPreferencesKey("atm_card_shadow_intensity")
         val ATM_CARD_COLOR = longPreferencesKey("atm_card_color")
         val ATM_CARD_BRIGHTNESS = floatPreferencesKey("atm_card_brightness")
         val ATM_CARD_BORDER_INTENSITY = floatPreferencesKey("atm_card_border_intensity")
@@ -151,6 +152,8 @@ class UserPreferencesRepository(private val context: Context) {
             cardCornerRadiusDp = p[Keys.ATM_CARD_CORNER_DP] ?: 24,
             highContrastCards = p[Keys.ATM_HIGH_CONTRAST_CARDS] ?: false,
             softShadowsEnabled = p[Keys.ATM_SOFT_SHADOWS] ?: true,
+            cardShadowIntensity = (p[Keys.ATM_CARD_SHADOW_INTENSITY]
+                ?: if (p[Keys.ATM_SOFT_SHADOWS] == false) 0f else 0.6f).coerceIn(0f, 1f),
             cardColorArgb = p[Keys.ATM_CARD_COLOR],
             cardBrightness = (p[Keys.ATM_CARD_BRIGHTNESS] ?: 0.55f).coerceIn(0f, 1f),
             cardBorderIntensity = (p[Keys.ATM_CARD_BORDER_INTENSITY] ?: 0.35f).coerceIn(0f, 1f),
@@ -343,7 +346,9 @@ class UserPreferencesRepository(private val context: Context) {
             p[Keys.ATM_AMOLED] = config.amoledBlackEnabled
             p[Keys.ATM_CARD_CORNER_DP] = config.cardCornerRadiusDp
             p[Keys.ATM_HIGH_CONTRAST_CARDS] = config.highContrastCards
-            p[Keys.ATM_SOFT_SHADOWS] = config.softShadowsEnabled
+            val clampedShadow = config.cardShadowIntensity.coerceIn(0f, 1f)
+            p[Keys.ATM_CARD_SHADOW_INTENSITY] = clampedShadow
+            p[Keys.ATM_SOFT_SHADOWS] = clampedShadow > 0.02f
 
             if (config.cardColorArgb != null) p[Keys.ATM_CARD_COLOR] = config.cardColorArgb else p.remove(Keys.ATM_CARD_COLOR)
             p[Keys.ATM_CARD_BRIGHTNESS] = config.cardBrightness.coerceIn(0f, 1f)
@@ -508,6 +513,8 @@ class UserPreferencesRepository(private val context: Context) {
             "atm_card_corner_dp" to (p[Keys.ATM_CARD_CORNER_DP] ?: 24),
             "atm_high_contrast_cards" to (p[Keys.ATM_HIGH_CONTRAST_CARDS] ?: false),
             "atm_soft_shadows" to (p[Keys.ATM_SOFT_SHADOWS] ?: true),
+            "atm_card_shadow_intensity" to (p[Keys.ATM_CARD_SHADOW_INTENSITY]
+                ?: if (p[Keys.ATM_SOFT_SHADOWS] == false) 0f else 0.6f),
             "atm_card_color" to p[Keys.ATM_CARD_COLOR],
             "atm_card_brightness" to (p[Keys.ATM_CARD_BRIGHTNESS] ?: 0.55f),
             "atm_card_border_intensity" to (p[Keys.ATM_CARD_BORDER_INTENSITY] ?: 0.35f),

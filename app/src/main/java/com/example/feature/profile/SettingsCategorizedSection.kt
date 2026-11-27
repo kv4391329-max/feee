@@ -1,9 +1,7 @@
 package com.example.feature.profile
 
-import android.Manifest
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.media.RingtoneManager
 import android.net.Uri
 import android.os.Build
@@ -46,6 +44,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -55,6 +54,7 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.example.BuildConfig
@@ -69,7 +69,6 @@ import com.example.core.model.AtmospherePresets
 import com.example.core.model.FocusSettings
 import com.example.core.model.NotificationSettings
 import org.json.JSONObject
-import java.security.MessageDigest
 
 enum class SettingsCategory(val id: String, val label: String) {
     ALL("all", "Все"),
@@ -111,7 +110,6 @@ fun LazyListScope.settingsCategorizedItems(
     onSaveOpenAiConfig: (String, String) -> Unit,
     onSaveTelegramBotConfig: (String, String) -> Unit,
     onSaveAppUpdateUrl: (String) -> Unit,
-    onPickBackgroundPhoto: (target: String, useDocumentPicker: Boolean) -> Unit,
     onLaunchNotifPermission: () -> Unit,
     onLaunchRingtonePicker: (Intent) -> Unit,
     onLaunchExport: () -> Unit,
@@ -142,7 +140,7 @@ fun LazyListScope.settingsCategorizedItems(
             SettingsCategoryHeader(
                 icon = Icons.Rounded.Palette,
                 title = "Оформление и интерфейс",
-                subtitle = "${atmosphere.preset.name} · ${if (atmosphere.amoledBlackEnabled) "AMOLED" else "Живой фон"}",
+                subtitle = "${atmosphere.preset.name} · Живой фон",
                 expanded = !showAll || expandedAppearance,
                 showChevron = showAll,
                 onClick = { if (showAll) onToggleAppearance() },
@@ -164,8 +162,7 @@ fun LazyListScope.settingsCategorizedItems(
             item(key = "visual_settings_card") {
                 GlobalVisualCard(
                     atmosphere = atmosphere,
-                    onUpdateAtmosphere = onUpdateAtmosphere,
-                    onPickBackground = { useFile -> onPickBackgroundPhoto("global", useFile) }
+                    onUpdateAtmosphere = onUpdateAtmosphere
                 )
             }
         }
@@ -187,8 +184,7 @@ fun LazyListScope.settingsCategorizedItems(
             item(key = "music_bg_settings_card") {
                 MusicVisualCard(
                     atmosphere = atmosphere,
-                    onUpdateAtmosphere = onUpdateAtmosphere,
-                    onPickBackground = { useFile -> onPickBackgroundPhoto("music", useFile) }
+                    onUpdateAtmosphere = onUpdateAtmosphere
                 )
             }
             item(key = "focus_settings_card") {
@@ -196,8 +192,7 @@ fun LazyListScope.settingsCategorizedItems(
                     atmosphere = atmosphere,
                     focusSettings = focusSettings,
                     onUpdateAtmosphere = onUpdateAtmosphere,
-                    onUpdateFocusSettings = onUpdateFocusSettings,
-                    onPickBackground = { useFile -> onPickBackgroundPhoto("focus", useFile) }
+                    onUpdateFocusSettings = onUpdateFocusSettings
                 )
             }
             item(key = "experimental_features_card") {
@@ -357,17 +352,18 @@ private fun AppearancePresetsCard(
                             put("presetId", atmosphere.presetId)
                             put("presetName", atmosphere.preset.name)
                             put("accentArgb", atmosphere.effectiveAccent.toArgb())
-                            put("amoled", atmosphere.amoledBlackEnabled)
-                            put("animations", atmosphere.animationsEnabled)
                             put("cardCornerRadiusDp", atmosphere.cardCornerRadiusDp)
                             put("cardBrightness", atmosphere.cardBrightness)
+                            put("cardShadowIntensity", atmosphere.cardShadowIntensity)
                             put("focusGradientBrightness", focusSettings.gradientBrightness)
                         }.toString(2)
                         val share = Intent(Intent.ACTION_SEND).apply {
                             type = "text/plain"
                             putExtra(Intent.EXTRA_TEXT, exportJson)
                         }
-                        context.startActivity(Intent.createChooser(share, "Экспорт темы"))
+                        runCatching {
+                            context.startActivity(Intent.createChooser(share, "Экспорт темы"))
+                        }
                     }
                 ) {
                     Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -504,9 +500,16 @@ private fun CardAppearanceCard(
             SettingSwitchRow("Повышенный контраст карточек", atmosphere.highContrastCards) {
                 onUpdateAtmosphere(atmosphere.copy(highContrastCards = it))
             }
-            SettingSwitchRow("Мягкие тени карточек", atmosphere.softShadowsEnabled) {
-                onUpdateAtmosphere(atmosphere.copy(softShadowsEnabled = it))
-            }
+            Text("Тени карточек: ${(atmosphere.cardShadowIntensity.coerceIn(0f, 1f) * 100).toInt()}%", style = MaterialTheme.typography.labelMedium, color = tokens.textSecondary)
+            ModernSlider(
+                value = atmosphere.cardShadowIntensity.coerceIn(0f, 1f),
+                onValueChange = {
+                    val v = it.coerceIn(0f, 1f)
+                    onUpdateAtmosphere(atmosphere.copy(cardShadowIntensity = v, softShadowsEnabled = v > 0.02f))
+                },
+                valueRange = 0f..1f,
+                modifier = Modifier.testTag("card_shadow_intensity_slider")
+            )
         }
     }
 }
@@ -514,19 +517,12 @@ private fun CardAppearanceCard(
 @Composable
 private fun GlobalVisualCard(
     atmosphere: AtmosphereConfig,
-    onUpdateAtmosphere: (AtmosphereConfig) -> Unit,
-    onPickBackground: (useDocumentPicker: Boolean) -> Unit
+    onUpdateAtmosphere: (AtmosphereConfig) -> Unit
 ) {
     val tokens = LocalMcTheme.current
     GlassCard(modifier = Modifier.fillMaxWidth()) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("Визуализация и общий фон", style = MaterialTheme.typography.titleMedium, color = tokens.textPrimary)
-            SettingSwitchRow("AMOLED-режим (чистый чёрный фон)", atmosphere.amoledBlackEnabled) {
-                onUpdateAtmosphere(atmosphere.copy(amoledBlackEnabled = it))
-            }
-            SettingSwitchRow("Плавная анимация фона", atmosphere.animationsEnabled) {
-                onUpdateAtmosphere(atmosphere.copy(animationsEnabled = it))
-            }
             SettingSwitchRow("Вспышки и волны при касании", atmosphere.touchReactionEnabled) {
                 onUpdateAtmosphere(atmosphere.copy(touchReactionEnabled = it))
             }
@@ -537,9 +533,6 @@ private fun GlobalVisualCard(
                     onValueChange = { onUpdateAtmosphere(atmosphere.copy(touchFlashIntensity = it.coerceIn(0.05f, 1.0f))) },
                     valueRange = 0.05f..1.0f
                 )
-                SettingSwitchRow("Вспышки в графе связей", atmosphere.graphTouchFlashesEnabled) {
-                    onUpdateAtmosphere(atmosphere.copy(graphTouchFlashesEnabled = it))
-                }
             }
             SettingSwitchRow("Параллакс по гироскопу", atmosphere.gyroParallaxEnabled) {
                 onUpdateAtmosphere(atmosphere.copy(gyroParallaxEnabled = it))
@@ -556,13 +549,6 @@ private fun GlobalVisualCard(
                 onValueChange = { onUpdateAtmosphere(atmosphere.copy(fluidSpeed = it.coerceIn(0.1f, 2.5f))) },
                 valueRange = 0.1f..2.5f
             )
-            BackgroundImagePickerRow(
-                label = "Фоновая картинка",
-                hasImage = !atmosphere.backgroundImageUri.isNullOrBlank(),
-                onPickGallery = { onPickBackground(false) },
-                onPickFile = { onPickBackground(true) },
-                onClear = { onUpdateAtmosphere(atmosphere.copy(backgroundImageUri = null)) }
-            )
         }
     }
 }
@@ -570,8 +556,7 @@ private fun GlobalVisualCard(
 @Composable
 private fun MusicVisualCard(
     atmosphere: AtmosphereConfig,
-    onUpdateAtmosphere: (AtmosphereConfig) -> Unit,
-    onPickBackground: (useDocumentPicker: Boolean) -> Unit
+    onUpdateAtmosphere: (AtmosphereConfig) -> Unit
 ) {
     val tokens = LocalMcTheme.current
     GlassCard(modifier = Modifier.fillMaxWidth()) {
@@ -643,14 +628,6 @@ private fun MusicVisualCard(
                     valueRange = 0.0f..1.5f
                 )
             }
-
-            BackgroundImagePickerRow(
-                label = "Картинка фона Музыки",
-                hasImage = !atmosphere.musicBgImageUri.isNullOrBlank(),
-                onPickGallery = { onPickBackground(false) },
-                onPickFile = { onPickBackground(true) },
-                onClear = { onUpdateAtmosphere(atmosphere.copy(musicBgImageUri = null)) }
-            )
         }
     }
 }
@@ -660,8 +637,7 @@ private fun FocusModeSettingsCard(
     atmosphere: AtmosphereConfig,
     focusSettings: FocusSettings,
     onUpdateAtmosphere: (AtmosphereConfig) -> Unit,
-    onUpdateFocusSettings: (FocusSettings) -> Unit,
-    onPickBackground: (useDocumentPicker: Boolean) -> Unit
+    onUpdateFocusSettings: (FocusSettings) -> Unit
 ) {
     val tokens = LocalMcTheme.current
     GlassCard(elevated = true, modifier = Modifier.fillMaxWidth()) {
@@ -724,22 +700,27 @@ private fun FocusModeSettingsCard(
                 )
             }
 
-            BackgroundImagePickerRow(
-                label = "Картинка фона Focus",
-                hasImage = !atmosphere.focusBgImageUri.isNullOrBlank(),
-                onPickGallery = { onPickBackground(false) },
-                onPickFile = { onPickBackground(true) },
-                onClear = { onUpdateAtmosphere(atmosphere.copy(focusBgImageUri = null)) }
-            )
-
             SettingSwitchRow("Завершать фокус при сворачивании (для DeX можно выкл.)", focusSettings.stopOnMinimize) {
                 onUpdateFocusSettings(focusSettings.copy(stopOnMinimize = it))
             }
-            Text("Дневная цель: ${focusSettings.dailyGoalMinutes} мин", style = MaterialTheme.typography.labelMedium, color = tokens.textSecondary)
-            ModernSlider(
-                value = focusSettings.dailyGoalMinutes.toFloat(),
-                onValueChange = { onUpdateFocusSettings(focusSettings.copy(dailyGoalMinutes = it.toInt())) },
-                valueRange = 15f..360f
+            var dailyGoalDraft by remember(focusSettings.dailyGoalMinutes) {
+                mutableStateOf(focusSettings.dailyGoalMinutes.toString())
+            }
+            OutlinedTextField(
+                value = dailyGoalDraft,
+                onValueChange = { raw ->
+                    val digits = raw.filter { ch -> ch.isDigit() }.take(3)
+                    dailyGoalDraft = digits
+                    digits.toIntOrNull()?.takeIf { it in 5..720 }?.let { mins ->
+                        onUpdateFocusSettings(focusSettings.copy(dailyGoalMinutes = mins))
+                    }
+                },
+                label = { Text("Дневная цель фокуса (мин, 5–720)") },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                singleLine = true,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("focus_daily_goal_input")
             )
         }
     }
@@ -758,7 +739,7 @@ private fun ExperimentalFeaturesCard(
                 Text("Граф знаний и симулятор", style = MaterialTheme.typography.titleMedium, color = tokens.textPrimary)
             }
             SettingSwitchRow(
-                title = "Космическая физика графа связей",
+                title = "Физика графа",
                 checked = atmosphere.graphSpacePhysicsEnabled,
                 switchModifier = Modifier.testTag("graph_space_physics_switch")
             ) {
@@ -1053,7 +1034,6 @@ private fun AppUpdateSettingsCard(
 ) {
     val tokens = LocalMcTheme.current
     var updateLinkDraft by remember(appUpdateUrl) { mutableStateOf(appUpdateUrl) }
-    val signingFingerprint = remember(context) { readAppSigningSha256Prefix(context) }
 
     GlassCard(elevated = true, modifier = Modifier.fillMaxWidth()) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -1062,7 +1042,7 @@ private fun AppUpdateSettingsCard(
                 Text("Обновление приложения", style = MaterialTheme.typography.titleMedium, color = tokens.textPrimary)
             }
             Text(
-                text = "Версия: ${BuildConfig.VERSION_NAME} (код сборки ${BuildConfig.VERSION_CODE}). Пакет: ${BuildConfig.APPLICATION_ID}. Подпись (SHA-256): $signingFingerprint. Если Android пишет «Приложение не установлено», проверьте совпадение ключа подписи или сделайте Экспорт ZIP перед переустановкой.",
+                text = "Версия: ${BuildConfig.VERSION_NAME}",
                 style = MaterialTheme.typography.bodySmall,
                 color = tokens.textSecondary
             )
@@ -1110,34 +1090,6 @@ private fun AppUpdateSettingsCard(
 }
 
 @Composable
-private fun BackgroundImagePickerRow(
-    label: String,
-    hasImage: Boolean,
-    onPickGallery: () -> Unit,
-    onPickFile: () -> Unit,
-    onClear: () -> Unit
-) {
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-        GlassButton(
-            text = label,
-            onClick = onPickGallery,
-            primary = false,
-            modifier = Modifier.weight(1f)
-        )
-        GlassButton(
-            text = "Файл",
-            onClick = onPickFile,
-            primary = false
-        )
-        if (hasImage) {
-            TextButton(onClick = onClear) {
-                Text("Сброс", color = LocalMcTheme.current.danger)
-            }
-        }
-    }
-}
-
-@Composable
 private fun SettingSwitchRow(
     title: String,
     checked: Boolean,
@@ -1171,20 +1123,4 @@ internal fun resolveDirectApkOrReleaseUrl(url: String): String {
         releasesPageRegex.matches(clean) -> clean.substringBefore("/releases") + "/releases/latest/download/MainCharacter-latest.apk"
         else -> url.trim()
     }
-}
-
-@Suppress("DEPRECATION")
-private fun readAppSigningSha256Prefix(context: Context): String {
-    return runCatching {
-        val pm = context.packageManager
-        val certBytes = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            val info = pm.getPackageInfo(context.packageName, PackageManager.GET_SIGNING_CERTIFICATES)
-            info.signingInfo?.apkContentsSigners?.firstOrNull()?.toByteArray()
-        } else {
-            val info = pm.getPackageInfo(context.packageName, PackageManager.GET_SIGNATURES)
-            info.signatures?.firstOrNull()?.toByteArray()
-        } ?: return "недоступен"
-        val digest = MessageDigest.getInstance("SHA-256").digest(certBytes)
-        digest.take(6).joinToString(":") { "%02X".format(it) }
-    }.getOrDefault("недоступен")
 }

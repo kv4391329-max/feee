@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -196,6 +197,10 @@ fun TimelineEditorDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+        modifier = Modifier
+            .fillMaxWidth(0.92f)
+            .widthIn(max = 640.dp),
         title = {
             Text(
                 text = if (isEditing) "Редактировать запись" else "Новое событие",
@@ -661,6 +666,10 @@ fun TimelineCategoriesDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+        modifier = Modifier
+            .fillMaxWidth(0.92f)
+            .widthIn(max = 600.dp),
         title = { Text("Категории My Timeline") },
         text = {
             Column(
@@ -782,6 +791,10 @@ fun TimelineTelegramDialog(
     var channelDraft by remember(telegramChannel) { mutableStateOf(telegramChannel) }
     AlertDialog(
         onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+        modifier = Modifier
+            .fillMaxWidth(0.92f)
+            .widthIn(max = 560.dp),
         title = { Text("Личный Telegram-канал") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {

@@ -164,7 +164,8 @@ class ExampleRobolectricTest {
                 forceDeXMode = true,
                 musicGradientSharpness = 0.92f,
                 musicAudioReactivity = 1.25f,
-                graphSpacePhysicsEnabled = false
+                graphSpacePhysicsEnabled = false,
+                cardShadowIntensity = 0.85f
             )
         )
         prefs.updateFocusSettings(
@@ -180,6 +181,10 @@ class ExampleRobolectricTest {
         assertTrue(prefJson.getBoolean("atm_force_dex_mode"))
         assertEquals(0.92, prefJson.getDouble("atm_music_gradient_sharpness"), 0.01)
         assertEquals(false, prefJson.getBoolean("atm_graph_space_physics"))
+        assertEquals(0.85, prefJson.getDouble("atm_card_shadow_intensity"), 0.01)
+        assertEquals(false, com.example.core.model.AtmosphereConfig().amoledBlackEnabled)
+        assertEquals(0.6f, com.example.core.model.AtmosphereConfig().cardShadowIntensity, 0.001f)
+        assertEquals("Вова", com.example.core.model.UserProfile().name)
         assertEquals(140, prefJson.getInt("focus_flash_boost_percent"))
         assertEquals(50, com.example.core.model.FocusSettings().focusFlashBoostPercent)
         db.close()
@@ -206,8 +211,12 @@ class ExampleRobolectricTest {
         val helper = androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory().create(config)
         val rawDb = helper.writableDatabase
         AppDatabase.MIGRATION_3_4.migrate(rawDb)
+        AppDatabase.MIGRATION_4_5.migrate(rawDb)
         rawDb.query("SELECT name FROM sqlite_master WHERE type='table' AND name='reminders'").use { c ->
             assertEquals(1, c.count)
+        }
+        rawDb.query("SELECT notifyEnabled, notifyHour, notifyMinute FROM reminders LIMIT 1").use { c ->
+            assertEquals(3, c.columnCount)
         }
         rawDb.close()
         helper.close()
@@ -226,7 +235,10 @@ class ExampleRobolectricTest {
                 notes = "Финальная проверка",
                 dueEpochDay = LocalDate.now().toEpochDay(),
                 priority = 2,
-                isDone = false
+                isDone = false,
+                notifyEnabled = true,
+                notifyHour = 14,
+                notifyMinute = 35
             )
         )
         val snapshot = backup.buildFullJsonSnapshot()
@@ -239,6 +251,9 @@ class ExampleRobolectricTest {
         assertEquals(1, restored.size)
         assertEquals("Сдать отчёт", restored.first().title)
         assertEquals(2, restored.first().priority)
+        assertEquals(true, restored.first().notifyEnabled)
+        assertEquals(14, restored.first().notifyHour)
+        assertEquals(35, restored.first().notifyMinute)
 
         val aiSnapshot = com.example.core.ai.AiContextBuilder.build(
             profile = com.example.core.model.UserProfile(name = "Вова"),
@@ -467,7 +482,7 @@ class ExampleRobolectricTest {
     }
 
     @Test
-    fun roomOpenValidatesMigrationsFromV1V2AndV3ToV4() = runBlocking {
+    fun roomOpenValidatesMigrationsFromV1V2V3AndV4ToV5() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
 
         fun createLegacyDb(dbName: String, version: Int, onCreateSql: (androidx.sqlite.db.SupportSQLiteDatabase) -> Unit) {
@@ -516,53 +531,80 @@ class ExampleRobolectricTest {
             db.execSQL("CREATE INDEX IF NOT EXISTS `index_playlist_tracks_trackUri` ON `playlist_tracks` (`trackUri`)")
         }
 
-        // 1 -> 4
-        val db1Name = "room_full_mig_1_4.db"
+        // 1 -> 5
+        val db1Name = "room_full_mig_1_5.db"
         createLegacyDb(db1Name, 1) { db ->
             execV1Tables(db)
             db.execSQL("INSERT INTO ideas (id, title, body, category, imageUri, linkUrl, createdAtMillis) VALUES (1, 'v1', 'body', 'Cat', NULL, '', 1728000000000)")
         }
-        val migrated1To4 = Room.databaseBuilder(context, AppDatabase::class.java, db1Name)
-            .addMigrations(AppDatabase.MIGRATION_1_2, AppDatabase.MIGRATION_2_3, AppDatabase.MIGRATION_3_4)
+        val migrated1To5 = Room.databaseBuilder(context, AppDatabase::class.java, db1Name)
+            .addMigrations(AppDatabase.MIGRATION_1_2, AppDatabase.MIGRATION_2_3, AppDatabase.MIGRATION_3_4, AppDatabase.MIGRATION_4_5)
             .allowMainThreadQueries()
             .build()
-        assertEquals(1, migrated1To4.ideaDao().getAllOnce().size)
-        assertTrue(migrated1To4.reminderDao().getAllOnce().isEmpty())
-        assertTrue(migrated1To4.healthDao().getWeightEntriesOnce().isEmpty())
-        migrated1To4.close()
+        assertEquals(1, migrated1To5.ideaDao().getAllOnce().size)
+        assertTrue(migrated1To5.reminderDao().getAllOnce().isEmpty())
+        assertTrue(migrated1To5.healthDao().getWeightEntriesOnce().isEmpty())
+        migrated1To5.close()
         context.deleteDatabase(db1Name)
 
-        // 2 -> 4
-        val db2Name = "room_full_mig_2_4.db"
+        // 2 -> 5
+        val db2Name = "room_full_mig_2_5.db"
         createLegacyDb(db2Name, 2) { db ->
             execV1Tables(db)
             AppDatabase.MIGRATION_1_2.migrate(db)
             db.execSQL("INSERT INTO ideas (id, title, body, category, imageUri, linkUrl, createdAtMillis) VALUES (2, 'v2', 'body', 'Cat', 'p.jpg', '', 1728000000000)")
         }
-        val migrated2To4 = Room.databaseBuilder(context, AppDatabase::class.java, db2Name)
-            .addMigrations(AppDatabase.MIGRATION_1_2, AppDatabase.MIGRATION_2_3, AppDatabase.MIGRATION_3_4)
+        val migrated2To5 = Room.databaseBuilder(context, AppDatabase::class.java, db2Name)
+            .addMigrations(AppDatabase.MIGRATION_1_2, AppDatabase.MIGRATION_2_3, AppDatabase.MIGRATION_3_4, AppDatabase.MIGRATION_4_5)
             .allowMainThreadQueries()
             .build()
-        assertEquals(1, migrated2To4.ideaDao().getAllOnce().size)
-        assertTrue(migrated2To4.whatIfDao().getScenariosOnce().isEmpty())
-        assertTrue(migrated2To4.reminderDao().getAllOnce().isEmpty())
-        migrated2To4.close()
+        assertEquals(1, migrated2To5.ideaDao().getAllOnce().size)
+        assertTrue(migrated2To5.whatIfDao().getScenariosOnce().isEmpty())
+        assertTrue(migrated2To5.reminderDao().getAllOnce().isEmpty())
+        migrated2To5.close()
         context.deleteDatabase(db2Name)
 
-        // 3 -> 4
-        val db3Name = "room_full_mig_3_4.db"
+        // 3 -> 5
+        val db3Name = "room_full_mig_3_5.db"
         createLegacyDb(db3Name, 3) { db ->
             execV1Tables(db)
             AppDatabase.MIGRATION_1_2.migrate(db)
             AppDatabase.MIGRATION_2_3.migrate(db)
         }
-        val migrated3To4 = Room.databaseBuilder(context, AppDatabase::class.java, db3Name)
-            .addMigrations(AppDatabase.MIGRATION_1_2, AppDatabase.MIGRATION_2_3, AppDatabase.MIGRATION_3_4)
+        val migrated3To5 = Room.databaseBuilder(context, AppDatabase::class.java, db3Name)
+            .addMigrations(AppDatabase.MIGRATION_1_2, AppDatabase.MIGRATION_2_3, AppDatabase.MIGRATION_3_4, AppDatabase.MIGRATION_4_5)
             .allowMainThreadQueries()
             .build()
-        assertTrue(migrated3To4.reminderDao().getAllOnce().isEmpty())
-        migrated3To4.close()
+        assertTrue(migrated3To5.reminderDao().getAllOnce().isEmpty())
+        migrated3To5.close()
         context.deleteDatabase(db3Name)
+
+        // 4 -> 5
+        val db4Name = "room_full_mig_4_5.db"
+        createLegacyDb(db4Name, 4) { db ->
+            execV1Tables(db)
+            AppDatabase.MIGRATION_1_2.migrate(db)
+            AppDatabase.MIGRATION_2_3.migrate(db)
+            AppDatabase.MIGRATION_3_4.migrate(db)
+        }
+        val migrated4To5 = Room.databaseBuilder(context, AppDatabase::class.java, db4Name)
+            .addMigrations(AppDatabase.MIGRATION_1_2, AppDatabase.MIGRATION_2_3, AppDatabase.MIGRATION_3_4, AppDatabase.MIGRATION_4_5)
+            .allowMainThreadQueries()
+            .build()
+        migrated4To5.reminderDao().upsert(
+            com.example.data.local.ReminderEntity(
+                title = "v5 reminder",
+                notifyEnabled = true,
+                notifyHour = 18,
+                notifyMinute = 45
+            )
+        )
+        val r5 = migrated4To5.reminderDao().getAllOnce().first()
+        assertEquals(true, r5.notifyEnabled)
+        assertEquals(18, r5.notifyHour)
+        assertEquals(45, r5.notifyMinute)
+        migrated4To5.close()
+        context.deleteDatabase(db4Name)
         Unit
     }
 
@@ -610,6 +652,14 @@ class ExampleRobolectricTest {
         assertEquals(
             "@fallback",
             com.example.core.network.TelegramBotClient.resolveChatId("", "t.me/fallback")
+        )
+        assertEquals(
+            "@my_chan",
+            com.example.core.network.TelegramBotClient.resolveChatId("https://t.me/s/my_chan?single", "")
+        )
+        assertEquals(
+            "-1001234567",
+            com.example.core.network.TelegramBotClient.resolveChatId("https://t.me/c/1234567/8", "")
         )
         val post = com.example.core.network.TelegramBotClient.formatChannelPostText(
             dateText = "27 нояб. 2026",

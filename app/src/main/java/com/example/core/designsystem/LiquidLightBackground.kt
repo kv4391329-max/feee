@@ -37,14 +37,11 @@ import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
-import coil.compose.AsyncImage
 import com.example.core.model.AtmosphereConfig
-import com.example.data.local.LocalMediaStorage
 import com.example.data.music.AudioReactiveMonitor
 import kotlin.math.cos
 import kotlin.math.exp
@@ -272,8 +269,7 @@ fun LiquidLightBackground(
         }.getOrDefault(false)
     }
 
-    val shouldAnimate = atmosphere.animationsEnabled &&
-        !systemAnimationsDisabled &&
+    val shouldAnimate = !systemAnimationsDisabled &&
         (powerManager?.isPowerSaveMode != true)
 
     val activePreset = when {
@@ -287,17 +283,9 @@ fun LiquidLightBackground(
         else -> atmosphere.effectiveAccent
     }
     val effectiveAmoled = when {
-        isFocusMode -> atmosphere.focusAmoledBlack || atmosphere.amoledBlackEnabled
-        isMusicMode -> atmosphere.musicAmoledBlack || atmosphere.amoledBlackEnabled
-        else -> atmosphere.amoledBlackEnabled
-    }
-    val activeBgImageUri = when {
-        isFocusMode -> atmosphere.focusBgImageUri
-        isMusicMode -> atmosphere.musicBgImageUri ?: atmosphere.backgroundImageUri
-        else -> atmosphere.backgroundImageUri
-    }
-    val bgImageModel = remember(activeBgImageUri) {
-        LocalMediaStorage.toCoilModel(context, activeBgImageUri)
+        isFocusMode -> atmosphere.focusAmoledBlack
+        isMusicMode -> atmosphere.musicAmoledBlack
+        else -> false
     }
 
     val focusFactor = animateFloatAsState(
@@ -445,8 +433,7 @@ fun LiquidLightBackground(
         }
     }
 
-    val allowFlashes = atmosphere.touchReactionEnabled &&
-        (!isGraphScreen || atmosphere.graphTouchFlashesEnabled)
+    val allowFlashes = atmosphere.touchReactionEnabled
 
     LaunchedEffect(allowFlashes) {
         if (!allowFlashes) {
@@ -460,40 +447,39 @@ fun LiquidLightBackground(
 
     val touchModifier = if (allowFlashes) {
         Modifier.pointerInput(allowFlashes) {
-            var lastSpawnPos: Offset? = null
-            var gestureFlashesCount = 0
+            var downPos: Offset? = null
+            var movedDuringPress = false
+            val slopPx = 18f
             awaitPointerEventScope {
                 while (true) {
                     val event = awaitPointerEvent()
                     val w = size.width.toFloat().coerceAtLeast(1f)
                     val h = size.height.toFloat().coerceAtLeast(1f)
-                    val pressedChange = event.changes.firstOrNull { it.pressed }
 
                     when (event.type) {
                         PointerEventType.Press -> {
-                            if (pressedChange != null) {
-                                lastSpawnPos = pressedChange.position
-                                gestureFlashesCount = 1
-                                val nx = (pressedChange.position.x / w).coerceIn(0f, 1f)
-                                val ny = (pressedChange.position.y / h).coerceIn(0f, 1f)
-                                val slot = ripples[nextRippleIndex.intValue % 5]
-                                slot.x = nx
-                                slot.y = ny
-                                slot.ageSeconds = 0f
-                                slot.active = true
-                                nextRippleIndex.intValue = (nextRippleIndex.intValue + 1) % 5
-                                rippleDrawTick.intValue = rippleDrawTick.intValue + 1
+                            val first = event.changes.firstOrNull { it.pressed }
+                            if (first != null) {
+                                downPos = first.position
+                                movedDuringPress = false
                             }
                         }
                         PointerEventType.Move -> {
-                            if (pressedChange != null && gestureFlashesCount == 1) {
-                                val prev = lastSpawnPos
-                                val dist = if (prev != null) (pressedChange.position - prev).getDistance() else 0f
-                                if (dist >= 140f) {
-                                    lastSpawnPos = pressedChange.position
-                                    gestureFlashesCount = 2
-                                    val nx = (pressedChange.position.x / w).coerceIn(0f, 1f)
-                                    val ny = (pressedChange.position.y / h).coerceIn(0f, 1f)
+                            val start = downPos
+                            val cur = event.changes.firstOrNull { it.pressed }?.position
+                                ?: event.changes.firstOrNull()?.position
+                            if (start != null && cur != null && (cur - start).getDistance() > slopPx) {
+                                movedDuringPress = true
+                            }
+                        }
+                        PointerEventType.Release -> {
+                            val allReleased = event.changes.none { it.pressed }
+                            val start = downPos
+                            if (allReleased && start != null && !movedDuringPress) {
+                                val releasePos = event.changes.firstOrNull()?.position ?: start
+                                if ((releasePos - start).getDistance() <= slopPx) {
+                                    val nx = (releasePos.x / w).coerceIn(0f, 1f)
+                                    val ny = (releasePos.y / h).coerceIn(0f, 1f)
                                     val slot = ripples[nextRippleIndex.intValue % 5]
                                     slot.x = nx
                                     slot.y = ny
@@ -503,11 +489,9 @@ fun LiquidLightBackground(
                                     rippleDrawTick.intValue = rippleDrawTick.intValue + 1
                                 }
                             }
-                        }
-                        PointerEventType.Release -> {
-                            if (event.changes.none { it.pressed }) {
-                                gestureFlashesCount = 0
-                                lastSpawnPos = null
+                            if (allReleased) {
+                                downPos = null
+                                movedDuringPress = false
                             }
                         }
                         else -> Unit
@@ -540,22 +524,7 @@ fun LiquidLightBackground(
             .background(animatedBaseBg.value)
             .then(touchModifier)
     ) {
-        if (bgImageModel != null) {
-            val imgAlpha = when {
-                isFocusMode -> 0.09f
-                isMusicMode -> 0.34f
-                else -> 0.24f
-            }
-            AsyncImage(
-                model = bgImageModel,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                alpha = imgAlpha,
-                modifier = Modifier.fillMaxSize()
-            )
-        }
-
-        val shaderAlpha = if (bgImageModel == null) 1f else if (isFocusMode) 0.82f else 0.76f
+        val shaderAlpha = 1f
         val runtimeShader = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && shouldAnimate) {
             remember { runCatching { RuntimeShader(AMBIENT_LIGHT_AGSL) }.getOrNull() }
         } else {

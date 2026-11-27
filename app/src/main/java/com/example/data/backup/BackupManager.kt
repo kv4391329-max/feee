@@ -150,7 +150,7 @@ class BackupManager(
 
     suspend fun buildFullJsonSnapshot(includePhotoBase64: Boolean = true): JSONObject {
         val root = JSONObject()
-        root.put("schemaVersion", 4)
+        root.put("schemaVersion", 5)
         root.put("exportedAtMillis", System.currentTimeMillis())
 
         val prefMap = prefs.getSnapshotForExport()
@@ -504,6 +504,9 @@ class BackupManager(
                     put("isDone", r.isDone)
                     put("createdAtMillis", r.createdAtMillis)
                     put("completedAtMillis", r.completedAtMillis ?: JSONObject.NULL)
+                    put("notifyEnabled", r.notifyEnabled)
+                    put("notifyHour", r.notifyHour)
+                    put("notifyMinute", r.notifyMinute)
                 })
             }
         })
@@ -577,10 +580,17 @@ class BackupManager(
                     graphTouchFlashesEnabled = p.optBoolean("atm_graph_touch_flashes", true),
                     gyroParallaxEnabled = p.optBoolean("atm_gyro_parallax", false),
                     animationsEnabled = p.optBoolean("atm_animations", true),
-                    amoledBlackEnabled = p.optBoolean("atm_amoled", false),
+                    amoledBlackEnabled = false,
                     cardCornerRadiusDp = p.optInt("atm_card_corner_dp", 24),
                     highContrastCards = p.optBoolean("atm_high_contrast_cards", false),
                     softShadowsEnabled = p.optBoolean("atm_soft_shadows", true),
+                    cardShadowIntensity = if (p.has("atm_card_shadow_intensity")) {
+                        p.optDouble("atm_card_shadow_intensity", 0.6).toFloat().coerceIn(0f, 1f)
+                    } else if (p.optBoolean("atm_soft_shadows", true)) {
+                        0.6f
+                    } else {
+                        0f
+                    },
                     cardColorArgb = if (p.isNull("atm_card_color")) null else p.optLong("atm_card_color"),
                     cardBrightness = p.optDouble("atm_card_brightness", 0.55).toFloat().coerceIn(0f, 1f),
                     cardBorderIntensity = p.optDouble("atm_card_border_intensity", 0.35).toFloat().coerceIn(0f, 1f),
@@ -662,6 +672,7 @@ class BackupManager(
             }
         }
 
+        val restoredTaskReminders = mutableListOf<ReminderEntity>()
         db.withTransaction {
             db.focusSessionDao().clearAll()
             root.optJSONArray("focusSessions")?.let { arr ->
@@ -1091,21 +1102,29 @@ class BackupManager(
                 root.optJSONArray("reminders")?.let { arr ->
                     for (i in 0 until arr.length()) {
                         val o = arr.getJSONObject(i)
-                        db.reminderDao().upsert(
-                            ReminderEntity(
-                                id = o.optLong("id"),
-                                title = o.getString("title"),
-                                notes = o.optString("notes", ""),
-                                dueEpochDay = if (o.isNull("dueEpochDay")) null else o.optLong("dueEpochDay"),
-                                priority = o.optInt("priority", 1),
-                                isDone = o.optBoolean("isDone", false),
-                                createdAtMillis = o.optLong("createdAtMillis", System.currentTimeMillis()),
-                                completedAtMillis = if (o.isNull("completedAtMillis")) null else o.optLong("completedAtMillis")
-                            )
+                        val entity = ReminderEntity(
+                            id = o.optLong("id"),
+                            title = o.getString("title"),
+                            notes = o.optString("notes", ""),
+                            dueEpochDay = if (o.isNull("dueEpochDay")) null else o.optLong("dueEpochDay"),
+                            priority = o.optInt("priority", 1),
+                            isDone = o.optBoolean("isDone", false),
+                            createdAtMillis = o.optLong("createdAtMillis", System.currentTimeMillis()),
+                            completedAtMillis = if (o.isNull("completedAtMillis")) null else o.optLong("completedAtMillis"),
+                            notifyEnabled = o.optBoolean("notifyEnabled", false),
+                            notifyHour = o.optInt("notifyHour", 9).coerceIn(0, 23),
+                            notifyMinute = o.optInt("notifyMinute", 0).coerceIn(0, 59)
                         )
+                        val savedId = db.reminderDao().upsert(entity)
+                        restoredTaskReminders += entity.copy(id = if (entity.id > 0L) entity.id else savedId)
                     }
                 }
             }
         }
+        restoredTaskReminders
+            .filter { it.notifyEnabled && !it.isDone }
+            .forEach { reminder ->
+                ReminderScheduler.scheduleTaskReminder(context, reminder)
+            }
     }
 }

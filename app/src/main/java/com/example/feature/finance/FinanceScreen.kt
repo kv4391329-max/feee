@@ -6,6 +6,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -16,6 +17,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -50,6 +52,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogProperties
 import com.example.core.designsystem.EmptyStateCard
 import com.example.core.designsystem.GlassButton
 import com.example.core.designsystem.GlassCard
@@ -152,92 +155,254 @@ fun FinanceScreen(
         }
     }
 
-    LazyColumn(
-        modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        item(key = "fin_header") {
-            SectionHeader(
-                title = "Финансы",
-                subtitle = "Доходы, расходы, категории и статистика"
-            )
-        }
-
-        // Balance Hero Card
-        item(key = "fin_balance_hero") {
-            GlassCard(elevated = true, modifier = Modifier.fillMaxWidth()) {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+    val balanceHeroCard: @Composable (Modifier) -> Unit = { cardModifier ->
+        GlassCard(elevated = true, modifier = cardModifier) {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("Общий баланс", style = MaterialTheme.typography.labelLarge, color = tokens.textSecondary)
+                        Text(
+                            text = if (hideBalance) "•••••• ₽" else "${"%.0f".format(rubBalance)} ₽",
+                            style = MaterialTheme.typography.displayMedium.copy(
+                                fontFamily = MonoTabularFontFamily,
+                                fontWeight = FontWeight.Bold
+                            ),
+                            color = tokens.textPrimary
+                        )
+                        Text(
+                            text = if (hideBalance) "•••• $" else "${"%.0f".format(usdBalance)} $",
+                            style = MaterialTheme.typography.titleMedium.copy(
+                                fontFamily = MonoTabularFontFamily,
+                                fontWeight = FontWeight.SemiBold
+                            ),
+                            color = tokens.accent
+                        )
+                    }
+                    IconButton(
+                        onClick = onToggleHideBalance,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .testTag("finance_hide_balance_button")
                     ) {
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text("Общий баланс", style = MaterialTheme.typography.labelLarge, color = tokens.textSecondary)
+                        Icon(
+                            imageVector = if (hideBalance) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                            contentDescription = if (hideBalance) "Показать баланс" else "Скрыть баланс",
+                            tint = tokens.textSecondary
+                        )
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    GlassButton(
+                        text = "Расход",
+                        icon = Icons.Rounded.Add,
+                        primary = true,
+                        onClick = {
+                            dialogInitialIncome = false
+                            showAddDialog = true
+                        },
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("finance_add_expense_button")
+                    )
+                    GlassButton(
+                        text = "Доход",
+                        icon = Icons.Rounded.Add,
+                        primary = false,
+                        onClick = {
+                            dialogInitialIncome = true
+                            showAddDialog = true
+                        },
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("finance_add_income_button")
+                    )
+                }
+            }
+        }
+    }
+
+    val statsCard: @Composable (Modifier) -> Unit = { cardModifier ->
+        GlassCard(modifier = cardModifier) {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Статистика ($activeStatCurrency)",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = tokens.textPrimary
+                    )
+                    val net = periodIncome - periodExpense
+                    Text(
+                        text = if (hideBalance) "•••• $activeCurrencySymbol" else "${if (net >= 0) "+" else ""}${"%.0f".format(net)} $activeCurrencySymbol",
+                        style = MaterialTheme.typography.labelLarge.copy(
+                            fontFamily = MonoTabularFontFamily,
+                            fontWeight = FontWeight.Bold
+                        ),
+                        color = when {
+                            hideBalance -> tokens.textMuted
+                            net >= 0 -> tokens.success
+                            else -> tokens.danger
+                        }
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = tokens.success.copy(alpha = 0.12f),
+                        border = BorderStroke(1.dp, tokens.success.copy(alpha = 0.35f)),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text("Доходы", style = MaterialTheme.typography.labelSmall, color = tokens.success)
                             Text(
-                                text = if (hideBalance) "•••••• ₽" else "${"%.0f".format(rubBalance)} ₽",
-                                style = MaterialTheme.typography.displayMedium.copy(
+                                text = if (hideBalance) "••••" else "+${"%.0f".format(periodIncome)} $activeCurrencySymbol",
+                                style = MaterialTheme.typography.titleMedium.copy(
                                     fontFamily = MonoTabularFontFamily,
                                     fontWeight = FontWeight.Bold
                                 ),
-                                color = tokens.textPrimary
-                            )
-                            Text(
-                                text = if (hideBalance) "•••• $" else "${"%.0f".format(usdBalance)} $",
-                                style = MaterialTheme.typography.titleMedium.copy(
-                                    fontFamily = MonoTabularFontFamily,
-                                    fontWeight = FontWeight.SemiBold
-                                ),
-                                color = tokens.accent
-                            )
-                        }
-                        IconButton(
-                            onClick = onToggleHideBalance,
-                            modifier = Modifier
-                                .size(48.dp)
-                                .testTag("finance_hide_balance_button")
-                        ) {
-                            Icon(
-                                imageVector = if (hideBalance) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
-                                contentDescription = if (hideBalance) "Показать баланс" else "Скрыть баланс",
-                                tint = tokens.textSecondary
+                                color = tokens.success
                             )
                         }
                     }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = tokens.danger.copy(alpha = 0.12f),
+                        border = BorderStroke(1.dp, tokens.danger.copy(alpha = 0.35f)),
+                        modifier = Modifier.weight(1f)
                     ) {
-                        GlassButton(
-                            text = "Расход",
-                            icon = Icons.Rounded.Add,
-                            primary = true,
-                            onClick = {
-                                dialogInitialIncome = false
-                                showAddDialog = true
-                            },
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("finance_add_expense_button")
-                        )
-                        GlassButton(
-                            text = "Доход",
-                            icon = Icons.Rounded.Add,
-                            primary = false,
-                            onClick = {
-                                dialogInitialIncome = true
-                                showAddDialog = true
-                            },
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("finance_add_income_button")
-                        )
+                        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text("Расходы", style = MaterialTheme.typography.labelSmall, color = tokens.danger)
+                            Text(
+                                text = if (hideBalance) "••••" else "-${"%.0f".format(periodExpense)} $activeCurrencySymbol",
+                                style = MaterialTheme.typography.titleMedium.copy(
+                                    fontFamily = MonoTabularFontFamily,
+                                    fontWeight = FontWeight.Bold
+                                ),
+                                color = tokens.danger
+                            )
+                        }
+                    }
+                }
+
+                val totalFlow = (periodIncome + periodExpense).coerceAtLeast(1.0)
+                val incomeShare = (periodIncome / totalFlow).toFloat().coerceIn(0f, 1f)
+                val incomeColor = tokens.success
+                val expenseColor = tokens.danger
+                val emptyTrackColor = tokens.cardBorder
+                Canvas(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(10.dp)
+                        .clip(RoundedCornerShape(999.dp))
+                ) {
+                    if (hideBalance || periodIncome + periodExpense <= 0.0) {
+                        drawRect(color = emptyTrackColor)
+                    } else {
+                        val incW = size.width * incomeShare
+                        if (incW > 0f) {
+                            drawRect(color = incomeColor, topLeft = Offset.Zero, size = Size(incW, size.height))
+                        }
+                        if (incW < size.width) {
+                            drawRect(color = expenseColor, topLeft = Offset(incW, 0f), size = Size(size.width - incW, size.height))
+                        }
+                    }
+                }
+
+                if (categoryStats.isNotEmpty()) {
+                    Text(
+                        text = if (typeFilter == 2) "Категории доходов" else "Категории расходов",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = tokens.textSecondary
+                    )
+                    categoryStats.take(6).forEach { (cat, sum, pct) ->
+                        val barColor = if (typeFilter == 2) tokens.success else tokens.accent
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(cat, style = MaterialTheme.typography.bodySmall, color = tokens.textPrimary)
+                                Text(
+                                    text = if (hideBalance) "•••" else "${"%.0f".format(sum)} $activeCurrencySymbol (${(pct * 100).toInt()}%)",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = MonoTabularFontFamily),
+                                    color = if (hideBalance) tokens.textMuted else tokens.textSecondary
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(6.dp)
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(tokens.cardBorder.copy(alpha = 0.45f))
+                            ) {
+                                if (!hideBalance) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth(pct.coerceAtLeast(0.03f))
+                                            .height(6.dp)
+                                            .clip(RoundedCornerShape(999.dp))
+                                            .background(barColor)
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }
         }
+    }
+
+    BoxWithConstraints(
+        modifier = modifier.fillMaxSize(),
+        contentAlignment = Alignment.TopCenter
+    ) {
+        val isWide = maxWidth >= 820.dp
+
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .widthIn(max = 1280.dp),
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            item(key = "fin_header") {
+                SectionHeader(
+                    title = "Финансы",
+                    subtitle = "Доходы, расходы, категории и статистика"
+                )
+            }
+
+            if (isWide) {
+                item(key = "fin_wide_hero_stats") {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(16.dp),
+                        verticalAlignment = Alignment.Top
+                    ) {
+                        balanceHeroCard(Modifier.weight(1f))
+                        statsCard(Modifier.weight(1.15f))
+                    }
+                }
+            } else {
+                item(key = "fin_balance_hero") {
+                    balanceHeroCard(Modifier.fillMaxWidth())
+                }
+            }
 
         // Period & Currency Filters
         item(key = "fin_filters") {
@@ -259,143 +424,10 @@ fun FinanceScreen(
             }
         }
 
-        // Income vs Expense Summary & Category Breakdown Chart
-        item(key = "fin_stats_card") {
-            GlassCard(modifier = Modifier.fillMaxWidth()) {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "Статистика ($activeStatCurrency)",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = tokens.textPrimary
-                        )
-                        val net = periodIncome - periodExpense
-                        Text(
-                            text = if (hideBalance) "•••• $activeCurrencySymbol" else "${if (net >= 0) "+" else ""}${"%.0f".format(net)} $activeCurrencySymbol",
-                            style = MaterialTheme.typography.labelLarge.copy(
-                                fontFamily = MonoTabularFontFamily,
-                                fontWeight = FontWeight.Bold
-                            ),
-                            color = when {
-                                hideBalance -> tokens.textMuted
-                                net >= 0 -> tokens.success
-                                else -> tokens.danger
-                            }
-                        )
-                    }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Surface(
-                            shape = RoundedCornerShape(14.dp),
-                            color = tokens.success.copy(alpha = 0.12f),
-                            border = BorderStroke(1.dp, tokens.success.copy(alpha = 0.35f)),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text("Доходы", style = MaterialTheme.typography.labelSmall, color = tokens.success)
-                                Text(
-                                    text = if (hideBalance) "••••" else "+${"%.0f".format(periodIncome)} $activeCurrencySymbol",
-                                    style = MaterialTheme.typography.titleMedium.copy(
-                                        fontFamily = MonoTabularFontFamily,
-                                        fontWeight = FontWeight.Bold
-                                    ),
-                                    color = tokens.success
-                                )
-                            }
-                        }
-                        Surface(
-                            shape = RoundedCornerShape(14.dp),
-                            color = tokens.danger.copy(alpha = 0.12f),
-                            border = BorderStroke(1.dp, tokens.danger.copy(alpha = 0.35f)),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text("Расходы", style = MaterialTheme.typography.labelSmall, color = tokens.danger)
-                                Text(
-                                    text = if (hideBalance) "••••" else "-${"%.0f".format(periodExpense)} $activeCurrencySymbol",
-                                    style = MaterialTheme.typography.titleMedium.copy(
-                                        fontFamily = MonoTabularFontFamily,
-                                        fontWeight = FontWeight.Bold
-                                    ),
-                                    color = tokens.danger
-                                )
-                            }
-                        }
-                    }
-
-                    // Ratio Bar Canvas (masked when hideBalance is active)
-                    val totalFlow = (periodIncome + periodExpense).coerceAtLeast(1.0)
-                    val incomeShare = (periodIncome / totalFlow).toFloat().coerceIn(0f, 1f)
-                    val incomeColor = tokens.success
-                    val expenseColor = tokens.danger
-                    val emptyTrackColor = tokens.cardBorder
-                    Canvas(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(10.dp)
-                            .clip(RoundedCornerShape(999.dp))
-                    ) {
-                        if (hideBalance || periodIncome + periodExpense <= 0.0) {
-                            drawRect(color = emptyTrackColor)
-                        } else {
-                            val incW = size.width * incomeShare
-                            if (incW > 0f) {
-                                drawRect(color = incomeColor, topLeft = Offset.Zero, size = Size(incW, size.height))
-                            }
-                            if (incW < size.width) {
-                                drawRect(color = expenseColor, topLeft = Offset(incW, 0f), size = Size(size.width - incW, size.height))
-                            }
-                        }
-                    }
-
-                    if (categoryStats.isNotEmpty()) {
-                        Text(
-                            text = if (typeFilter == 2) "Категории доходов" else "Категории расходов",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = tokens.textSecondary
-                        )
-                        categoryStats.take(6).forEach { (cat, sum, pct) ->
-                            val barColor = if (typeFilter == 2) tokens.success else tokens.accent
-                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    Text(cat, style = MaterialTheme.typography.bodySmall, color = tokens.textPrimary)
-                                    Text(
-                                        text = if (hideBalance) "•••" else "${"%.0f".format(sum)} $activeCurrencySymbol (${(pct * 100).toInt()}%)",
-                                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = MonoTabularFontFamily),
-                                        color = if (hideBalance) tokens.textMuted else tokens.textSecondary
-                                    )
-                                }
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(6.dp)
-                                        .clip(RoundedCornerShape(999.dp))
-                                        .background(tokens.cardBorder.copy(alpha = 0.45f))
-                                ) {
-                                    if (!hideBalance) {
-                                        Box(
-                                            modifier = Modifier
-                                                .fillMaxWidth(pct.coerceAtLeast(0.03f))
-                                                .height(6.dp)
-                                                .clip(RoundedCornerShape(999.dp))
-                                                .background(barColor)
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
+        if (!isWide) {
+            // Income vs Expense Summary & Category Breakdown Chart
+            item(key = "fin_stats_card") {
+                statsCard(Modifier.fillMaxWidth())
             }
         }
 
@@ -466,79 +498,40 @@ fun FinanceScreen(
                     description = "Добавьте доход или расход выше, чтобы вести баланс и статистику по категориям."
                 )
             }
-        } else {
-            items(displayedTransactions, key = { it.id }) { tx ->
-                val dateStr = Instant.ofEpochMilli(tx.timestampMillis)
-                    .atZone(zone)
-                    .toLocalDateTime()
-                    .format(txDateFormatter)
-                val sign = if (tx.isIncome) "+" else "-"
-                val currSym = if (tx.currency == "USD") "$" else "₽"
-                val amountColor = if (tx.isIncome) tokens.success else tokens.textPrimary
-
-                GlassCard(
-                    contentPadding = PaddingValues(12.dp),
-                    modifier = Modifier.fillMaxWidth()
+        } else if (isWide) {
+            val chunkedTx = displayedTransactions.chunked(2)
+            items(chunkedTx, key = { row -> "tx_row_${row.first().id}" }) { rowItems ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(38.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(
-                                    if (tx.isIncome) tokens.success.copy(alpha = 0.16f)
-                                    else tokens.danger.copy(alpha = 0.14f)
-                                ),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = if (tx.isIncome) Icons.Rounded.SouthWest else Icons.Rounded.NorthEast,
-                                contentDescription = if (tx.isIncome) "Доход" else "Расход",
-                                tint = if (tx.isIncome) tokens.success else tokens.danger,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = tx.title,
-                                style = MaterialTheme.typography.titleMedium,
-                                color = tokens.textPrimary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = "${tx.category} · $dateStr",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = tokens.textSecondary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        Text(
-                            text = if (hideBalance) "•••" else "$sign${"%.0f".format(tx.amount)} $currSym",
-                            style = MaterialTheme.typography.titleMedium.copy(
-                                fontFamily = MonoTabularFontFamily,
-                                fontWeight = FontWeight.Bold
-                            ),
-                            color = amountColor
+                    rowItems.forEach { tx ->
+                        FinanceTxCard(
+                            tx = tx,
+                            hideBalance = hideBalance,
+                            zone = zone,
+                            txDateFormatter = txDateFormatter,
+                            onDelete = { onDeleteTransaction(tx) },
+                            modifier = Modifier.weight(1f)
                         )
-                        IconButton(
-                            onClick = { onDeleteTransaction(tx) },
-                            modifier = Modifier.size(44.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.DeleteOutline,
-                                contentDescription = "Удалить операцию",
-                                tint = tokens.textMuted
-                            )
-                        }
+                    }
+                    if (rowItems.size == 1) {
+                        Spacer(modifier = Modifier.weight(1f))
                     }
                 }
             }
+        } else {
+            items(displayedTransactions, key = { it.id }) { tx ->
+                FinanceTxCard(
+                    tx = tx,
+                    hideBalance = hideBalance,
+                    zone = zone,
+                    txDateFormatter = txDateFormatter,
+                    onDelete = { onDeleteTransaction(tx) },
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        }
         }
     }
 
@@ -553,6 +546,10 @@ fun FinanceScreen(
 
         AlertDialog(
             onDismissRequest = { showAddDialog = false },
+            properties = DialogProperties(usePlatformDefaultWidth = false),
+            modifier = Modifier
+                .fillMaxWidth(0.92f)
+                .widthIn(max = 620.dp),
             title = { Text(if (isIncome) "Новый доход" else "Новый расход") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -634,5 +631,87 @@ fun FinanceScreen(
                 TextButton(onClick = { showAddDialog = false }) { Text("Отмена") }
             }
         )
+    }
+}
+
+@Composable
+private fun FinanceTxCard(
+    tx: FinanceTransactionEntity,
+    hideBalance: Boolean,
+    zone: ZoneId,
+    txDateFormatter: DateTimeFormatter,
+    onDelete: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val tokens = LocalMcTheme.current
+    val dateStr = Instant.ofEpochMilli(tx.timestampMillis)
+        .atZone(zone)
+        .toLocalDateTime()
+        .format(txDateFormatter)
+    val sign = if (tx.isIncome) "+" else "-"
+    val currSym = if (tx.currency == "USD") "$" else "₽"
+    val amountColor = if (tx.isIncome) tokens.success else tokens.textPrimary
+
+    GlassCard(
+        contentPadding = PaddingValues(12.dp),
+        modifier = modifier
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(38.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(
+                        if (tx.isIncome) tokens.success.copy(alpha = 0.16f)
+                        else tokens.danger.copy(alpha = 0.14f)
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = if (tx.isIncome) Icons.Rounded.SouthWest else Icons.Rounded.NorthEast,
+                    contentDescription = if (tx.isIncome) "Доход" else "Расход",
+                    tint = if (tx.isIncome) tokens.success else tokens.danger,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = tx.title,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = tokens.textPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = "${tx.category} · $dateStr",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = tokens.textSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Text(
+                text = if (hideBalance) "•••" else "$sign${"%.0f".format(tx.amount)} $currSym",
+                style = MaterialTheme.typography.titleMedium.copy(
+                    fontFamily = MonoTabularFontFamily,
+                    fontWeight = FontWeight.Bold
+                ),
+                color = amountColor
+            )
+            IconButton(
+                onClick = onDelete,
+                modifier = Modifier.size(44.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.DeleteOutline,
+                    contentDescription = "Удалить операцию",
+                    tint = tokens.textMuted
+                )
+            }
+        }
     }
 }

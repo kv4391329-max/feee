@@ -309,14 +309,14 @@ class CommandCenterRepository(private val db: AppDatabase) {
 
     // Reminders / To-Do List
     suspend fun upsertReminder(reminder: ReminderEntity): Long = reminderDao.upsert(reminder)
-    suspend fun toggleReminderDone(reminder: ReminderEntity) {
+    suspend fun toggleReminderDone(reminder: ReminderEntity): ReminderEntity {
         val nextDone = !reminder.isDone
-        reminderDao.upsert(
-            reminder.copy(
-                isDone = nextDone,
-                completedAtMillis = if (nextDone) System.currentTimeMillis() else null
-            )
+        val updated = reminder.copy(
+            isDone = nextDone,
+            completedAtMillis = if (nextDone) System.currentTimeMillis() else null
         )
+        reminderDao.upsert(updated)
+        return updated
     }
     suspend fun deleteReminder(reminder: ReminderEntity) = reminderDao.delete(reminder)
 

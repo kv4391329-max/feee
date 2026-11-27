@@ -1,36 +1,60 @@
 package com.example.feature.knowledge
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculateCentroid
 import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CenterFocusStrong
+import androidx.compose.material.icons.rounded.ChevronLeft
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.FlashOff
-import androidx.compose.material.icons.rounded.FlashOn
 import androidx.compose.material.icons.rounded.Hub
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
+import androidx.compose.material.icons.rounded.List
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.Search
@@ -58,6 +82,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.PointerEventType
@@ -65,6 +91,8 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.example.core.designsystem.EmptyStateCard
@@ -76,12 +104,15 @@ import com.example.core.designsystem.McIcons
 import com.example.core.designsystem.MonoTabularFontFamily
 import com.example.core.designsystem.SectionHeader
 import com.example.data.local.KnowledgeNoteEntity
+import com.example.data.music.MusicPlayerState
 import com.example.data.repository.KnowledgeLinkGraph
+import com.example.feature.music.MiniPlayerBar
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.hypot
 import kotlin.math.min
+import kotlin.math.pow
 import kotlin.math.sin
 import kotlin.math.sqrt
 
@@ -90,8 +121,14 @@ fun KnowledgeBaseScreen(
     graph: KnowledgeLinkGraph,
     onUpsertNote: (KnowledgeNoteEntity) -> Unit,
     onDeleteNote: (KnowledgeNoteEntity) -> Unit,
-    graphTouchFlashesEnabled: Boolean = true,
-    onToggleGraphTouchFlashes: (Boolean) -> Unit = {},
+    isDeXMode: Boolean = false,
+    isWideScreen: Boolean = false,
+    showMiniPlayerInGraph: Boolean = false,
+    playerState: MusicPlayerState = MusicPlayerState(),
+    onTogglePlayPause: () -> Unit = {},
+    onNextTrack: () -> Unit = {},
+    onOpenMusic: () -> Unit = {},
+    onDismissMiniPlayer: () -> Unit = {},
     graphSpacePhysicsEnabled: Boolean = true,
     onToggleGraphSpacePhysics: (Boolean) -> Unit = {},
     onGraphVisibilityChanged: (Boolean) -> Unit = {},
@@ -100,31 +137,9 @@ fun KnowledgeBaseScreen(
     val tokens = LocalMcTheme.current
     var searchQuery by remember { mutableStateOf("") }
     var selectedNoteId by remember { mutableStateOf<Long?>(null) }
-    var showGraphScreen by remember { mutableStateOf(false) }
+    var showGraphScreen by remember { mutableStateOf(true) }
     var showCreateDialog by remember { mutableStateOf(false) }
     var prefillTitle by remember { mutableStateOf("") }
-
-    if (showGraphScreen) {
-        BackHandler { showGraphScreen = false }
-        DisposableEffect(Unit) {
-            onGraphVisibilityChanged(true)
-            onDispose { onGraphVisibilityChanged(false) }
-        }
-        KnowledgeGraphScreen(
-            graph = graph,
-            graphTouchFlashesEnabled = graphTouchFlashesEnabled,
-            onToggleGraphTouchFlashes = onToggleGraphTouchFlashes,
-            graphSpacePhysicsEnabled = graphSpacePhysicsEnabled,
-            onToggleGraphSpacePhysics = onToggleGraphSpacePhysics,
-            onBack = { showGraphScreen = false },
-            onSelectNote = {
-                selectedNoteId = it.id
-                showGraphScreen = false
-            },
-            modifier = modifier
-        )
-        return
-    }
 
     val selectedNote = remember(graph.notes, selectedNoteId) {
         graph.notes.find { it.id == selectedNoteId }
@@ -152,112 +167,137 @@ fun KnowledgeBaseScreen(
             },
             modifier = modifier
         )
-        return
-    }
-
-    val filteredNotes = remember(graph.notes, searchQuery) {
-        val q = searchQuery.trim().lowercase()
-        if (q.isEmpty()) graph.notes
-        else graph.notes.filter {
-            it.title.lowercase().contains(q) ||
-                it.content.lowercase().contains(q) ||
-                it.sources.lowercase().contains(q)
+    } else if (showGraphScreen) {
+        DisposableEffect(Unit) {
+            onGraphVisibilityChanged(true)
+            onDispose { onGraphVisibilityChanged(false) }
         }
-    }
+        KnowledgeGraphScreen(
+            graph = graph,
+            searchQuery = searchQuery,
+            onSearchQueryChange = { searchQuery = it },
+            isDeXMode = isDeXMode,
+            isWideScreen = isWideScreen,
+            showMiniPlayerInGraph = showMiniPlayerInGraph,
+            playerState = playerState,
+            onTogglePlayPause = onTogglePlayPause,
+            onNextTrack = onNextTrack,
+            onOpenMusic = onOpenMusic,
+            onDismissMiniPlayer = onDismissMiniPlayer,
+            graphSpacePhysicsEnabled = graphSpacePhysicsEnabled,
+            onToggleGraphSpacePhysics = onToggleGraphSpacePhysics,
+            onOpenListView = { showGraphScreen = false },
+            onCreateNote = {
+                prefillTitle = ""
+                showCreateDialog = true
+            },
+            onSelectNote = {
+                selectedNoteId = it.id
+            },
+            modifier = modifier
+        )
+    } else {
+        BackHandler { showGraphScreen = true }
+        val filteredNotes = remember(graph.notes, searchQuery) {
+            val q = searchQuery.trim().lowercase()
+            if (q.isEmpty()) graph.notes
+            else graph.notes.filter {
+                it.title.lowercase().contains(q) ||
+                    it.content.lowercase().contains(q) ||
+                    it.sources.lowercase().contains(q)
+            }
+        }
 
-    LazyColumn(
-        modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        item(key = "kb_header") {
-            SectionHeader(
-                title = "База знаний",
-                subtitle = "Синтаксис [[Название]], обратные ссылки и граф",
-                trailing = {
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        IconButton(
-                            onClick = { showGraphScreen = true },
-                            modifier = Modifier.size(48.dp)
-                        ) {
-                            Icon(Icons.Rounded.Hub, contentDescription = "Граф связей", tint = tokens.accent)
+        BoxWithConstraints(
+            modifier = modifier.fillMaxSize(),
+            contentAlignment = Alignment.TopCenter
+        ) {
+            val twoColumns = maxWidth >= 780.dp
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .widthIn(max = 1280.dp)
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                SectionHeader(
+                    title = "База знаний",
+                    subtitle = "Синтаксис [[Название]], обратные ссылки и граф",
+                    trailing = {
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            IconButton(
+                                onClick = { showGraphScreen = true },
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .testTag("kb_open_graph_button")
+                            ) {
+                                Icon(Icons.Rounded.Hub, contentDescription = "Граф связей", tint = tokens.accent)
+                            }
+                            IconButton(
+                                onClick = {
+                                    prefillTitle = ""
+                                    showCreateDialog = true
+                                },
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .testTag("kb_add_note_button")
+                            ) {
+                                Icon(Icons.Rounded.Add, contentDescription = "Новая заметка", tint = tokens.textPrimary)
+                            }
                         }
-                        IconButton(
-                            onClick = {
-                                prefillTitle = ""
-                                showCreateDialog = true
-                            },
-                            modifier = Modifier.size(48.dp)
-                        ) {
-                            Icon(Icons.Rounded.Add, contentDescription = "Новая заметка", tint = tokens.textPrimary)
-                        }
-                    }
-                }
-            )
-        }
-
-        item(key = "kb_search") {
-            OutlinedTextField(
-                value = searchQuery,
-                onValueChange = { searchQuery = it },
-                label = { Text("Поиск заметок и источников") },
-                leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
-            )
-        }
-
-        if (filteredNotes.isEmpty()) {
-            item(key = "kb_empty") {
-                EmptyStateCard(
-                    icon = McIcons.Knowledge,
-                    title = "База знаний пуста",
-                    description = "Создавайте заметки и связывайте их через [[Название заметки]] как в Obsidian.",
-                    actionLabel = "Создать заметку",
-                    onAction = {
-                        prefillTitle = ""
-                        showCreateDialog = true
                     }
                 )
-            }
-        } else {
-            items(filteredNotes, key = { it.id }) { note ->
-                val outgoing = graph.outgoingLinks[note.id].orEmpty().size
-                val incoming = graph.backlinks[note.id].orEmpty().size
-                GlassCard(
-                    onClick = { selectedNoteId = note.id },
+
+                OutlinedTextField(
+                    value = searchQuery,
+                    onValueChange = { searchQuery = it },
+                    label = { Text("Поиск заметок и источников") },
+                    leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+                    singleLine = true,
                     modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(
-                            text = note.title,
-                            style = MaterialTheme.typography.titleMedium,
-                            color = tokens.textPrimary
-                        )
-                        if (note.content.isNotBlank()) {
-                            Text(
-                                text = note.content,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = tokens.textSecondary,
-                                maxLines = 3
+                )
+
+                if (filteredNotes.isEmpty()) {
+                    EmptyStateCard(
+                        icon = McIcons.Knowledge,
+                        title = "База знаний пуста",
+                        description = "Создавайте заметки и связывайте их через [[Название заметки]] как в Obsidian.",
+                        actionLabel = "Создать заметку",
+                        onAction = {
+                            prefillTitle = ""
+                            showCreateDialog = true
+                        }
+                    )
+                } else if (twoColumns) {
+                    LazyVerticalGrid(
+                        columns = GridCells.Fixed(2),
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        contentPadding = PaddingValues(bottom = 16.dp)
+                    ) {
+                        items(filteredNotes, key = { it.id }) { note ->
+                            KnowledgeNoteListCard(
+                                note = note,
+                                outgoing = graph.outgoingLinks[note.id].orEmpty().size,
+                                incoming = graph.backlinks[note.id].orEmpty().size,
+                                onClick = { selectedNoteId = note.id }
                             )
                         }
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text(
-                                text = "Исходящие: $outgoing · Обратные: $incoming",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = tokens.accent
+                    }
+                } else {
+                    LazyColumn(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        contentPadding = PaddingValues(bottom = 16.dp)
+                    ) {
+                        items(filteredNotes, key = { it.id }) { note ->
+                            KnowledgeNoteListCard(
+                                note = note,
+                                outgoing = graph.outgoingLinks[note.id].orEmpty().size,
+                                incoming = graph.backlinks[note.id].orEmpty().size,
+                                onClick = { selectedNoteId = note.id }
                             )
-                            if (note.sources.isNotBlank()) {
-                                Text(
-                                    text = "Источники указаны",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = tokens.textMuted
-                                )
-                            }
                         }
                     }
                 }
@@ -276,6 +316,58 @@ fun KnowledgeBaseScreen(
                 showCreateDialog = false
             }
         )
+    }
+}
+
+@Composable
+private fun KnowledgeNoteListCard(
+    note: KnowledgeNoteEntity,
+    outgoing: Int,
+    incoming: Int,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val tokens = LocalMcTheme.current
+    val charCount = note.title.length + note.content.length + note.sources.length
+    GlassCard(
+        onClick = onClick,
+        modifier = modifier.fillMaxWidth()
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(
+                text = note.title,
+                style = MaterialTheme.typography.titleMedium,
+                color = tokens.textPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (note.content.isNotBlank()) {
+                Text(
+                    text = note.content,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = tokens.textSecondary,
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = "Связи: ↑$outgoing · ↓$incoming · $charCount симв.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = tokens.accent
+                )
+                if (note.sources.isNotBlank()) {
+                    Text(
+                        text = "Источники",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = tokens.textMuted
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -299,86 +391,117 @@ private fun KnowledgeNoteDetailScreen(
     }
     val backlinks = graph.backlinks[note.id].orEmpty()
 
-    LazyColumn(
-        modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        item(key = "note_top") {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                IconButton(onClick = onBack, modifier = Modifier.size(48.dp)) {
-                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Назад", tint = tokens.textPrimary)
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    GlassButton(
-                        text = "Сохранить",
-                        onClick = {
-                            if (title.isNotBlank()) {
-                                onSave(
-                                    note.copy(
-                                        title = title.trim(),
-                                        content = content,
-                                        sources = sources,
-                                        updatedAtMillis = System.currentTimeMillis()
+    Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .widthIn(max = 1040.dp),
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            item(key = "note_top") {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    IconButton(onClick = onBack, modifier = Modifier.size(48.dp)) {
+                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Назад к графу", tint = tokens.textPrimary)
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        GlassButton(
+                            text = "Сохранить",
+                            onClick = {
+                                if (title.isNotBlank()) {
+                                    onSave(
+                                        note.copy(
+                                            title = title.trim(),
+                                            content = content,
+                                            sources = sources,
+                                            updatedAtMillis = System.currentTimeMillis()
+                                        )
                                     )
-                                )
+                                }
                             }
+                        )
+                        IconButton(onClick = onDelete, modifier = Modifier.size(48.dp)) {
+                            Icon(Icons.Rounded.DeleteOutline, contentDescription = "Удалить", tint = tokens.danger)
                         }
-                    )
-                    IconButton(onClick = onDelete, modifier = Modifier.size(48.dp)) {
-                        Icon(Icons.Rounded.DeleteOutline, contentDescription = "Удалить", tint = tokens.danger)
                     }
                 }
             }
-        }
 
-        item(key = "note_editor") {
-            GlassCard(elevated = true, modifier = Modifier.fillMaxWidth()) {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    OutlinedTextField(
-                        value = title,
-                        onValueChange = { title = it },
-                        label = { Text("Название заметки") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    OutlinedTextField(
-                        value = content,
-                        onValueChange = { content = it },
-                        label = { Text("Текст (используйте [[Название]] для связей)") },
-                        minLines = 6,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    OutlinedTextField(
-                        value = sources,
-                        onValueChange = { sources = it },
-                        label = { Text("Источники") },
-                        minLines = 2,
-                        modifier = Modifier.fillMaxWidth()
-                    )
+            item(key = "note_editor") {
+                GlassCard(elevated = true, modifier = Modifier.fillMaxWidth()) {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        OutlinedTextField(
+                            value = title,
+                            onValueChange = { title = it },
+                            label = { Text("Название заметки") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        OutlinedTextField(
+                            value = content,
+                            onValueChange = { content = it },
+                            label = { Text("Текст (используйте [[Название]] для связей)") },
+                            minLines = 6,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        OutlinedTextField(
+                            value = sources,
+                            onValueChange = { sources = it },
+                            label = { Text("Источники") },
+                            minLines = 2,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
                 }
             }
-        }
 
-        if (wikiTokens.isNotEmpty()) {
-            item(key = "note_outgoing") {
+            if (wikiTokens.isNotEmpty()) {
+                item(key = "note_outgoing") {
+                    GlassCard(modifier = Modifier.fillMaxWidth()) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(
+                                text = "Ссылки [[...]] из этой заметки",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = tokens.textPrimary
+                            )
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                items(wikiTokens, key = { it }) { targetTitle ->
+                                    GlassChip(
+                                        label = "[[$targetTitle]]",
+                                        selected = true,
+                                        onClick = { onNavigateOrCreateByTitle(targetTitle) }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            item(key = "note_backlinks") {
                 GlassCard(modifier = Modifier.fillMaxWidth()) {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(
-                            text = "Ссылки [[...]] из этой заметки",
+                            text = "Обратные ссылки (${backlinks.size})",
                             style = MaterialTheme.typography.titleMedium,
                             color = tokens.textPrimary
                         )
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            items(wikiTokens, key = { it }) { targetTitle ->
+                        if (backlinks.isEmpty()) {
+                            Text(
+                                text = "Пока ни одна заметка не ссылается на эту через [[${note.title}]].",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = tokens.textMuted
+                            )
+                        } else {
+                            backlinks.forEach { src ->
                                 GlassChip(
-                                    label = "[[$targetTitle]]",
-                                    selected = true,
-                                    onClick = { onNavigateOrCreateByTitle(targetTitle) }
+                                    label = src.title,
+                                    selected = false,
+                                    onClick = { onNavigateOrCreateByTitle(src.title) }
                                 )
                             }
                         }
@@ -386,59 +509,66 @@ private fun KnowledgeNoteDetailScreen(
                 }
             }
         }
-
-        item(key = "note_backlinks") {
-            GlassCard(modifier = Modifier.fillMaxWidth()) {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        text = "Обратные ссылки (${backlinks.size})",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = tokens.textPrimary
-                    )
-                    if (backlinks.isEmpty()) {
-                        Text(
-                            text = "Пока ни одна заметка не ссылается на эту через [[${note.title}]].",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = tokens.textMuted
-                        )
-                    } else {
-                        backlinks.forEach { src ->
-                            GlassChip(
-                                label = src.title,
-                                selected = false,
-                                onClick = { onNavigateOrCreateByTitle(src.title) }
-                            )
-                        }
-                    }
-                }
-            }
-        }
     }
 }
+
+private fun computeNoteCharCount(note: KnowledgeNoteEntity): Int =
+    note.title.length + note.content.length + note.sources.length
 
 private fun computeNodeMass(note: KnowledgeNoteEntity, degree: Int): Float {
-    val infoChars = note.title.length + note.content.length + note.sources.length
-    val textMass = (sqrt(infoChars.toFloat()) / 11f).coerceIn(0f, 3.6f)
-    val linkMass = (degree * 0.42f).coerceIn(0f, 2.6f)
-    return (1.0f + textMass + linkMass).coerceIn(1.0f, 7.2f)
+    val infoChars = computeNoteCharCount(note)
+    val textMass = (sqrt(infoChars.toFloat()) / 7.5f).coerceIn(0f, 5.2f)
+    val linkMass = (degree * 0.45f).coerceIn(0f, 2.5f)
+    return (1.0f + textMass + linkMass).coerceIn(1.0f, 8.7f)
 }
 
-private fun computeNodeBaseRadius(mass: Float, physicsEnabled: Boolean): Float {
+private fun computeNodeBaseRadius(note: KnowledgeNoteEntity, degree: Int, physicsEnabled: Boolean): Float {
+    val infoChars = computeNoteCharCount(note)
     return if (physicsEnabled) {
-        (16f + (mass - 1f) * 7.2f).coerceIn(16f, 54f)
+        (15f + sqrt(infoChars.toFloat()) * 1.15f + degree * 2.2f).coerceIn(15f, 64f)
     } else {
-        18f
+        (15f + sqrt(infoChars.toFloat()) * 0.90f).coerceIn(15f, 52f)
     }
+}
+
+private fun computePerspectiveFactor(raw: Offset, zoomScale: Float, canvasSize: IntSize): Float {
+    val k = (zoomScale - 1f).coerceAtLeast(0f) * 0.14f
+    if (k <= 0f) return 1f
+    val dist = hypot(raw.x, raw.y)
+    if (dist <= 1f) return 1f
+    val minDim = minOf(canvasSize.width, canvasSize.height).toFloat().coerceAtLeast(400f)
+    return 1f / (1f + k * (dist / minDim).pow(1.35f))
+}
+
+private fun worldToScreen(
+    world: Offset,
+    center: Offset,
+    panOffset: Offset,
+    zoomScale: Float,
+    canvasSize: IntSize
+): Offset {
+    val raw = panOffset + world * zoomScale
+    val factor = computePerspectiveFactor(raw, zoomScale, canvasSize)
+    return center + raw * factor
 }
 
 @Composable
 private fun KnowledgeGraphScreen(
     graph: KnowledgeLinkGraph,
-    graphTouchFlashesEnabled: Boolean,
-    onToggleGraphTouchFlashes: (Boolean) -> Unit,
+    searchQuery: String,
+    onSearchQueryChange: (String) -> Unit,
+    isDeXMode: Boolean,
+    isWideScreen: Boolean,
+    showMiniPlayerInGraph: Boolean,
+    playerState: MusicPlayerState,
+    onTogglePlayPause: () -> Unit,
+    onNextTrack: () -> Unit,
+    onOpenMusic: () -> Unit,
+    onDismissMiniPlayer: () -> Unit,
     graphSpacePhysicsEnabled: Boolean,
     onToggleGraphSpacePhysics: (Boolean) -> Unit,
-    onBack: () -> Unit,
+    onOpenListView: () -> Unit,
+    onCreateNote: () -> Unit,
     onSelectNote: (KnowledgeNoteEntity) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -451,10 +581,30 @@ private fun KnowledgeGraphScreen(
     var draggingNodeId by remember { mutableStateOf<Long?>(null) }
     var physicsTick by remember { mutableIntStateOf(0) }
 
-    val nodeMassMap = remember(graph, graphSpacePhysicsEnabled) {
+    var dexDrawerExpanded by remember { mutableStateOf(true) }
+    var mobilePlaqueExpanded by remember { mutableStateOf(true) }
+
+    val useRightDrawer = isDeXMode || isWideScreen
+
+    val degreeMap = remember(graph) {
         graph.notes.associate { note ->
-            val degree = (graph.outgoingLinks[note.id]?.size ?: 0) + (graph.backlinks[note.id]?.size ?: 0)
-            note.id to computeNodeMass(note, degree)
+            note.id to ((graph.outgoingLinks[note.id]?.size ?: 0) + (graph.backlinks[note.id]?.size ?: 0))
+        }
+    }
+
+    val nodeMassMap = remember(graph, degreeMap) {
+        graph.notes.associate { note ->
+            note.id to computeNodeMass(note, degreeMap[note.id] ?: 0)
+        }
+    }
+
+    val overlayNotes = remember(graph.notes, searchQuery) {
+        val q = searchQuery.trim().lowercase()
+        if (q.isEmpty()) graph.notes
+        else graph.notes.filter {
+            it.title.lowercase().contains(q) ||
+                it.content.lowercase().contains(q) ||
+                it.sources.lowercase().contains(q)
         }
     }
 
@@ -481,8 +631,6 @@ private fun KnowledgeGraphScreen(
         }
     }
 
-    // Cosmic mass-gravity & separation physics: notes with more information are physically
-    // larger/heavier and exert stronger gravitational attraction, settling calmly into orbit.
     LaunchedEffect(graph, graphSpacePhysicsEnabled) {
         if (!graphSpacePhysicsEnabled) {
             velocities.keys.forEach { velocities[it] = Offset.Zero }
@@ -500,17 +648,16 @@ private fun KnowledgeGraphScreen(
                     val forces = HashMap<Long, Offset>(notes.size)
                     notes.forEach { forces[it.id] = Offset.Zero }
 
-                    // 1. Pairwise Cosmic Gravity + Planetary Non-Overlap Barrier
                     for (i in 0 until notes.size) {
                         val a = notes[i]
                         val posA = worldNodes[a.id] ?: Offset.Zero
                         val massA = nodeMassMap[a.id] ?: 1f
-                        val radA = computeNodeBaseRadius(massA, true)
+                        val radA = computeNodeBaseRadius(a, degreeMap[a.id] ?: 0, true)
                         for (j in i + 1 until notes.size) {
                             val b = notes[j]
                             val posB = worldNodes[b.id] ?: Offset.Zero
                             val massB = nodeMassMap[b.id] ?: 1f
-                            val radB = computeNodeBaseRadius(massB, true)
+                            val radB = computeNodeBaseRadius(b, degreeMap[b.id] ?: 0, true)
 
                             var dx = posB.x - posA.x
                             var dy = posB.y - posA.y
@@ -524,10 +671,7 @@ private fun KnowledgeGraphScreen(
                             val nx = dx / dist
                             val ny = dy / dist
 
-                            // Newtonian mutual pull (F ~ mA * mB / r^2): heavier planets stay steady while pulling moons
                             val gravPull = (4800f * massA * massB) / (dist * dist + 18000f)
-
-                            // Core separation so planets never overlap
                             val minSeparation = (radA + radB) * 2.75f + 130f
                             var push = (26000f * ((massA + massB) * 0.35f + 0.30f)) / (dist * dist + 1400f)
                             if (dist < minSeparation) {
@@ -542,16 +686,17 @@ private fun KnowledgeGraphScreen(
                         }
                     }
 
-                    // 2. Wikilink springs scaled by orbital radius of linked bodies
                     val springK = 2.6f
+                    val byId = notes.associateBy { it.id }
                     graph.outgoingLinks.forEach { (fromId, targets) ->
+                        val fromNote = byId[fromId] ?: return@forEach
                         val p1 = worldNodes[fromId] ?: return@forEach
                         val m1 = nodeMassMap[fromId] ?: 1f
-                        val r1 = computeNodeBaseRadius(m1, true)
+                        val r1 = computeNodeBaseRadius(fromNote, degreeMap[fromId] ?: 0, true)
                         targets.forEach { t ->
                             val p2 = worldNodes[t.id] ?: return@forEach
                             val m2 = nodeMassMap[t.id] ?: 1f
-                            val r2 = computeNodeBaseRadius(m2, true)
+                            val r2 = computeNodeBaseRadius(t, degreeMap[t.id] ?: 0, true)
                             val idealEdgeLen = 195f + (r1 + r2) * 1.85f
                             val dx = p2.x - p1.x
                             val dy = p2.y - p1.y
@@ -565,7 +710,6 @@ private fun KnowledgeGraphScreen(
                         }
                     }
 
-                    // 3. Calm barycenter gravity + mass-weighted inertia & viscous damping -> static equilibrium
                     val damping = 0.84f
                     val maxSpeed = 620f
                     var anyMoved = false
@@ -602,11 +746,12 @@ private fun KnowledgeGraphScreen(
     }
 
     Column(modifier = modifier.fillMaxSize()) {
+        // Top Graph Controls Header
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(64.dp)
-                .padding(horizontal = 4.dp),
+                .height(60.dp)
+                .padding(horizontal = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
@@ -614,19 +759,29 @@ private fun KnowledgeGraphScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.weight(1f)
             ) {
-                IconButton(onClick = onBack, modifier = Modifier.size(48.dp)) {
-                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Назад", tint = tokens.textPrimary)
+                IconButton(
+                    onClick = onOpenListView,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .testTag("graph_list_view_button")
+                ) {
+                    Icon(Icons.Rounded.List, contentDescription = "Список заметок", tint = tokens.accent)
                 }
                 Column {
                     Text(
                         text = "Граф связей (${graph.notes.size})",
                         style = MaterialTheme.typography.titleMedium,
-                        color = tokens.textPrimary
+                        color = tokens.textPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = "Колесо мыши / щипок — зум, тяните узлы и карту",
+                        text = if (useRightDrawer) "Колесо мыши / тап по узлу · База знаний справа"
+                        else "Щипок — зум, свайп вниз — свернуть плашку",
                         style = MaterialTheme.typography.labelSmall,
-                        color = tokens.textSecondary
+                        color = tokens.textSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
@@ -656,23 +811,13 @@ private fun KnowledgeGraphScreen(
                 IconButton(
                     onClick = { onToggleGraphSpacePhysics(!graphSpacePhysicsEnabled) },
                     modifier = Modifier
-                        .size(40.dp)
+                        .size(42.dp)
                         .testTag("graph_physics_toggle")
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Public,
-                        contentDescription = if (graphSpacePhysicsEnabled) "Отключить космическую физику" else "Включить космическую физику",
+                        contentDescription = if (graphSpacePhysicsEnabled) "Отключить физику графа" else "Включить физику графа",
                         tint = if (graphSpacePhysicsEnabled) tokens.accent else tokens.textMuted
-                    )
-                }
-                IconButton(
-                    onClick = { onToggleGraphTouchFlashes(!graphTouchFlashesEnabled) },
-                    modifier = Modifier.size(40.dp)
-                ) {
-                    Icon(
-                        imageVector = if (graphTouchFlashesEnabled) Icons.Rounded.FlashOn else Icons.Rounded.FlashOff,
-                        contentDescription = if (graphTouchFlashesEnabled) "Отключить вспышки в графе" else "Включить вспышки в графе",
-                        tint = if (graphTouchFlashesEnabled) tokens.accent else tokens.textMuted
                     )
                 }
                 IconButton(
@@ -699,189 +844,646 @@ private fun KnowledgeGraphScreen(
             }
         }
 
-        if (graph.notes.isEmpty()) {
-            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                EmptyStateCard(
-                    icon = McIcons.Knowledge,
-                    title = "Нет узлов для графа",
-                    description = "Добавьте заметки со ссылками [[Название]], чтобы увидеть сеть знаний."
-                )
-            }
-        } else {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .clipToBounds()
-                    .onSizeChanged { canvasSize = it }
-                    // DeX mouse wheel zoom centered directly at pointer position
-                    .pointerInput(canvasSize) {
-                        awaitPointerEventScope {
-                            while (true) {
-                                val event = awaitPointerEvent()
-                                if (event.type == PointerEventType.Scroll) {
-                                    val scrollChange = event.changes.firstOrNull()
-                                    val dy = scrollChange?.scrollDelta?.y ?: 0f
-                                    if (dy != 0f) {
-                                        val center = Offset(canvasSize.width / 2f, canvasSize.height / 2f)
-                                        val oldZoom = zoomScale
-                                        val zoomFactor = exp(-dy * 0.14f).coerceIn(0.70f, 1.45f)
-                                        val newZoom = (oldZoom * zoomFactor).coerceIn(0.25f, 4.5f)
-                                        val pointerPos = scrollChange?.position ?: center
-                                        val rel = pointerPos - center
-                                        val ratio = newZoom / oldZoom
-                                        panOffset = (panOffset - rel) * ratio + rel
-                                        zoomScale = newZoom
-                                        scrollChange?.consume()
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    // Pinch zoom, pan canvas, drag planet nodes, or tap node to open
-                    .pointerInput(graph.notes, canvasSize, graphSpacePhysicsEnabled) {
-                        awaitEachGesture {
-                            val firstDown = awaitFirstDown(requireUnconsumed = false)
-                            val center = Offset(canvasSize.width / 2f, canvasSize.height / 2f)
-                            val hitNote = graph.notes.firstOrNull { note ->
-                                val world = worldNodes[note.id] ?: Offset.Zero
-                                val screenPos = center + panOffset + world * zoomScale
-                                val mass = nodeMassMap[note.id] ?: 1f
-                                val baseR = computeNodeBaseRadius(mass, graphSpacePhysicsEnabled)
-                                val hitR = (baseR * zoomScale + 22f).coerceIn(36f, 118f)
-                                hypot(firstDown.position.x - screenPos.x, firstDown.position.y - screenPos.y) <= hitR
-                            }
-
-                            var localDraggedId: Long? = hitNote?.id
-                            draggingNodeId = localDraggedId
-                            var totalMovement = 0f
-
-                            while (true) {
-                                val event = awaitPointerEvent()
-                                val pressedChanges = event.changes.filter { it.pressed }
-                                if (pressedChanges.isEmpty()) break
-
-                                if (pressedChanges.size >= 2) {
-                                    localDraggedId = null
-                                    draggingNodeId = null
-                                    val zoomDelta = event.calculateZoom()
-                                    val panDelta = event.calculatePan()
-                                    val centroid = event.calculateCentroid(useCurrent = false)
-                                    val oldZoom = zoomScale
-                                    val newZoom = (oldZoom * zoomDelta).coerceIn(0.25f, 4.5f)
-                                    if (centroid != Offset.Unspecified) {
-                                        val zoomRatio = newZoom / oldZoom
-                                        val relCentroid = centroid - center
-                                        panOffset = (panOffset - relCentroid) * zoomRatio + relCentroid + panDelta
-                                    } else {
-                                        panOffset += panDelta
-                                    }
-                                    zoomScale = newZoom
-                                    totalMovement += 20f
-                                    event.changes.forEach { if (it.positionChanged()) it.consume() }
-                                } else {
-                                    val change = pressedChanges.first()
-                                    val delta = change.position - change.previousPosition
-                                    totalMovement += hypot(delta.x, delta.y)
-                                    if (delta != Offset.Zero) {
-                                        if (localDraggedId != null) {
-                                            val cur = worldNodes[localDraggedId] ?: Offset.Zero
-                                            worldNodes[localDraggedId] = cur + (delta / zoomScale)
-                                        } else {
-                                            panOffset += delta
+        // Main Graph Canvas + Overlay Stack
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+        ) {
+            if (graph.notes.isEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 24.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    EmptyStateCard(
+                        icon = McIcons.Knowledge,
+                        title = "Граф знаний пуст",
+                        description = "Добавьте заметки со ссылками [[Название]], чтобы увидеть живую сеть связей.",
+                        actionLabel = "Создать заметку",
+                        onAction = onCreateNote
+                    )
+                }
+            } else {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clipToBounds()
+                        .onSizeChanged { canvasSize = it }
+                        .pointerInput(canvasSize) {
+                            awaitPointerEventScope {
+                                while (true) {
+                                    val event = awaitPointerEvent()
+                                    if (event.type == PointerEventType.Scroll) {
+                                        val scrollChange = event.changes.firstOrNull()
+                                        val dy = scrollChange?.scrollDelta?.y ?: 0f
+                                        if (dy != 0f) {
+                                            val center = Offset(canvasSize.width / 2f, canvasSize.height / 2f)
+                                            val oldZoom = zoomScale
+                                            val zoomFactor = exp(-dy * 0.14f).coerceIn(0.70f, 1.45f)
+                                            val newZoom = (oldZoom * zoomFactor).coerceIn(0.25f, 4.5f)
+                                            val pointerPos = scrollChange?.position ?: center
+                                            val rel = pointerPos - center
+                                            val ratio = newZoom / oldZoom
+                                            panOffset = (panOffset - rel) * ratio + rel
+                                            zoomScale = newZoom
+                                            scrollChange?.consume()
                                         }
-                                        change.consume()
                                     }
                                 }
                             }
-                            draggingNodeId = null
+                        }
+                        .pointerInput(graph.notes, canvasSize, graphSpacePhysicsEnabled) {
+                            awaitEachGesture {
+                                val firstDown = awaitFirstDown(requireUnconsumed = false)
+                                val center = Offset(canvasSize.width / 2f, canvasSize.height / 2f)
+                                val hitNote = graph.notes.firstOrNull { note ->
+                                    val world = worldNodes[note.id] ?: Offset.Zero
+                                    val screenPos = worldToScreen(world, center, panOffset, zoomScale, canvasSize)
+                                    val degree = degreeMap[note.id] ?: 0
+                                    val baseR = computeNodeBaseRadius(note, degree, graphSpacePhysicsEnabled)
+                                    val raw = panOffset + world * zoomScale
+                                    val factor = computePerspectiveFactor(raw, zoomScale, canvasSize)
+                                    val hitR = (baseR * zoomScale * factor + 22f).coerceIn(36f, 130f)
+                                    hypot(firstDown.position.x - screenPos.x, firstDown.position.y - screenPos.y) <= hitR
+                                }
 
-                            if (totalMovement < 14f && hitNote != null) {
-                                onSelectNote(hitNote)
+                                var localDraggedId: Long? = hitNote?.id
+                                draggingNodeId = localDraggedId
+                                var totalMovement = 0f
+
+                                while (true) {
+                                    val event = awaitPointerEvent()
+                                    val pressedChanges = event.changes.filter { it.pressed }
+                                    if (pressedChanges.isEmpty()) break
+
+                                    if (pressedChanges.size >= 2) {
+                                        localDraggedId = null
+                                        draggingNodeId = null
+                                        val zoomDelta = event.calculateZoom()
+                                        val panDelta = event.calculatePan()
+                                        val centroid = event.calculateCentroid(useCurrent = false)
+                                        val oldZoom = zoomScale
+                                        val newZoom = (oldZoom * zoomDelta).coerceIn(0.25f, 4.5f)
+                                        if (centroid != Offset.Unspecified) {
+                                            val zoomRatio = newZoom / oldZoom
+                                            val relCentroid = centroid - center
+                                            panOffset = (panOffset - relCentroid) * zoomRatio + relCentroid + panDelta
+                                        } else {
+                                            panOffset += panDelta
+                                        }
+                                        zoomScale = newZoom
+                                        totalMovement += 20f
+                                        event.changes.forEach { if (it.positionChanged()) it.consume() }
+                                    } else {
+                                        val change = pressedChanges.first()
+                                        val delta = change.position - change.previousPosition
+                                        totalMovement += hypot(delta.x, delta.y)
+                                        if (delta != Offset.Zero) {
+                                            if (localDraggedId != null) {
+                                                val cur = worldNodes[localDraggedId] ?: Offset.Zero
+                                                val raw = panOffset + cur * zoomScale
+                                                val pFactor = computePerspectiveFactor(raw, zoomScale, canvasSize).coerceAtLeast(0.45f)
+                                                worldNodes[localDraggedId] = cur + (delta / (zoomScale * pFactor))
+                                            } else {
+                                                panOffset += delta
+                                            }
+                                            change.consume()
+                                        }
+                                    }
+                                }
+                                draggingNodeId = null
+
+                                if (totalMovement < 14f && hitNote != null) {
+                                    onSelectNote(hitNote)
+                                }
                             }
                         }
-                    }
-            ) {
-                Canvas(modifier = Modifier.fillMaxSize()) {
-                    @Suppress("UNUSED_VARIABLE")
-                    val tickRead = physicsTick
-                    val center = Offset(size.width / 2f, size.height / 2f)
-                    fun toScreen(world: Offset): Offset = center + panOffset + world * zoomScale
+                ) {
+                    Canvas(modifier = Modifier.fillMaxSize()) {
+                        @Suppress("UNUSED_VARIABLE")
+                        val tickRead = physicsTick
+                        val cSize = IntSize(size.width.toInt(), size.height.toInt())
+                        val center = Offset(size.width / 2f, size.height / 2f)
 
-                    // Subtle cosmic coordinate grid dots
-                    val gridStep = (110f * zoomScale).coerceIn(28f, 220f)
-                    val gridColor = tokens.cardBorder.copy(alpha = 0.42f)
-                    val offsetX = ((panOffset.x % gridStep) + gridStep) % gridStep
-                    val offsetY = ((panOffset.y % gridStep) + gridStep) % gridStep
-                    var gx = offsetX
-                    while (gx < size.width) {
-                        var gy = offsetY
-                        while (gy < size.height) {
-                            drawCircle(color = gridColor, radius = 2.0f, center = Offset(gx, gy))
-                            gy += gridStep
+                        // Subtle coordinate grid dots (ultra-subtle in DeX mode)
+                        val gridStep = (110f * zoomScale).coerceIn(32f, 220f)
+                        val gridAlpha = if (useRightDrawer) 0.12f else 0.26f
+                        val gridRadius = if (useRightDrawer) 1.2f else 1.7f
+                        val gridColor = tokens.cardBorder.copy(alpha = gridAlpha)
+                        val offsetX = ((panOffset.x % gridStep) + gridStep) % gridStep
+                        val offsetY = ((panOffset.y % gridStep) + gridStep) % gridStep
+                        var gx = offsetX
+                        while (gx < size.width) {
+                            var gy = offsetY
+                            while (gy < size.height) {
+                                drawCircle(color = gridColor, radius = gridRadius, center = Offset(gx, gy))
+                                gy += gridStep
+                            }
+                            gx += gridStep
                         }
-                        gx += gridStep
-                    }
 
-                    // Draw gravitational/wikilink edges
-                    graph.outgoingLinks.forEach { (fromId, targets) ->
-                        val fromWorld = worldNodes[fromId] ?: return@forEach
-                        val fromPos = toScreen(fromWorld)
-                        val m1 = nodeMassMap[fromId] ?: 1f
-                        targets.forEach { target ->
-                            val toWorld = worldNodes[target.id] ?: return@forEach
-                            val toPos = toScreen(toWorld)
-                            val m2 = nodeMassMap[target.id] ?: 1f
-                            val weightBoost = if (graphSpacePhysicsEnabled) ((m1 + m2) * 0.16f).coerceIn(0f, 1.5f) else 0f
-                            drawLine(
-                                color = tokens.accent.copy(alpha = if (graphSpacePhysicsEnabled) 0.58f else 0.48f),
-                                start = fromPos,
-                                end = toPos,
-                                strokeWidth = ((2.2f + weightBoost) * zoomScale).coerceIn(1.3f, 5.5f)
-                            )
+                        // Expressive edges
+                        graph.outgoingLinks.forEach { (fromId, targets) ->
+                            val fromWorld = worldNodes[fromId] ?: return@forEach
+                            val fromPos = worldToScreen(fromWorld, center, panOffset, zoomScale, cSize)
+                            val m1 = nodeMassMap[fromId] ?: 1f
+                            targets.forEach { target ->
+                                val toWorld = worldNodes[target.id] ?: return@forEach
+                                val toPos = worldToScreen(toWorld, center, panOffset, zoomScale, cSize)
+                                val m2 = nodeMassMap[target.id] ?: 1f
+                                val weightBoost = ((m1 + m2) * 0.18f).coerceIn(0f, 1.8f)
+                                val lineWidth = ((2.4f + weightBoost) * zoomScale).coerceIn(1.4f, 6.2f)
+                                drawLine(
+                                    color = tokens.accent.copy(alpha = 0.20f),
+                                    start = fromPos,
+                                    end = toPos,
+                                    strokeWidth = lineWidth * 2.4f
+                                )
+                                drawLine(
+                                    color = tokens.accent.copy(alpha = 0.72f),
+                                    start = fromPos,
+                                    end = toPos,
+                                    strokeWidth = lineWidth
+                                )
+                            }
                         }
-                    }
 
-                    // Draw nodes scaled by cosmic information mass (or uniform if physics disabled)
-                    val textPaint = android.graphics.Paint().apply {
-                        color = tokens.textPrimary.toArgb()
-                        textSize = (28f * zoomScale).coerceIn(16f, 44f)
-                        textAlign = android.graphics.Paint.Align.CENTER
-                        isAntiAlias = true
-                    }
-                    graph.notes.forEach { note ->
-                        val world = worldNodes[note.id] ?: Offset.Zero
-                        val pos = toScreen(world)
-                        val mass = nodeMassMap[note.id] ?: 1f
-                        val baseR = computeNodeBaseRadius(mass, graphSpacePhysicsEnabled)
-                        val nodeR = (baseR * zoomScale).coerceIn(8f, 92f)
+                        // Expressive nodes scaled cleanly by character count
+                        val labelPaint = android.graphics.Paint().apply {
+                            color = tokens.textPrimary.toArgb()
+                            textAlign = android.graphics.Paint.Align.CENTER
+                            isAntiAlias = true
+                        }
+                        val shadowPaint = android.graphics.Paint().apply {
+                            color = Color(0xAA07080D).toArgb()
+                            textAlign = android.graphics.Paint.Align.CENTER
+                            isAntiAlias = true
+                        }
 
-                        if (graphSpacePhysicsEnabled && mass > 1.8f) {
-                            // Subtle orbital gravity aura for large information hubs
+                        graph.notes.forEach { note ->
+                            val world = worldNodes[note.id] ?: Offset.Zero
+                            val raw = panOffset + world * zoomScale
+                            val pFactor = computePerspectiveFactor(raw, zoomScale, cSize)
+                            val pos = center + raw * pFactor
+
+                            val mass = nodeMassMap[note.id] ?: 1f
+                            val degree = degreeMap[note.id] ?: 0
+                            val baseR = computeNodeBaseRadius(note, degree, graphSpacePhysicsEnabled)
+                            val nodeR = (baseR * zoomScale * pFactor.coerceAtLeast(0.65f)).coerceIn(8f, 108f)
+
+                            // Outer expressive aura scaled with text size
+                            val haloScale = zoomScale.coerceIn(0.45f, 1.6f)
+                            if (mass > 1.6f) {
+                                drawCircle(
+                                    brush = Brush.radialGradient(
+                                        0.0f to tokens.accent.copy(alpha = 0.24f),
+                                        0.65f to tokens.accent.copy(alpha = 0.08f),
+                                        1.0f to Color.Transparent,
+                                        center = pos,
+                                        radius = nodeR + (24f + (mass - 1.6f) * 4.5f) * haloScale
+                                    ),
+                                    radius = nodeR + (24f + (mass - 1.6f) * 4.5f) * haloScale,
+                                    center = pos
+                                )
+                            }
                             drawCircle(
-                                color = tokens.accent.copy(alpha = 0.08f),
-                                radius = nodeR + (18f + (mass - 1.8f) * 3.5f) * zoomScale.coerceIn(0.45f, 1.6f),
+                                color = tokens.accent.copy(alpha = 0.26f),
+                                radius = nodeR + 8f * haloScale,
                                 center = pos
                             )
+                            drawCircle(
+                                brush = Brush.radialGradient(
+                                    0.0f to Color.White.copy(alpha = 0.90f),
+                                    0.38f to tokens.accent,
+                                    1.0f to tokens.accent.copy(alpha = 0.78f),
+                                    center = Offset(pos.x - nodeR * 0.24f, pos.y - nodeR * 0.24f),
+                                    radius = (nodeR * 1.25f).coerceAtLeast(2f)
+                                ),
+                                radius = nodeR,
+                                center = pos
+                            )
+
+                            val textSz = ((24f + (mass - 1f) * 1.5f) * zoomScale).coerceIn(16f, 44f)
+                            labelPaint.textSize = textSz
+                            labelPaint.isFakeBoldText = mass >= 2.6f
+                            shadowPaint.textSize = textSz
+                            shadowPaint.isFakeBoldText = mass >= 2.6f
+
+                            val labelY = pos.y + nodeR + 26f * zoomScale.coerceIn(0.65f, 1.35f)
+                            val labelStr = note.title.take(24)
+                            drawContext.canvas.nativeCanvas.drawText(labelStr, pos.x, labelY + 2f, shadowPaint)
+                            drawContext.canvas.nativeCanvas.drawText(labelStr, pos.x, labelY, labelPaint)
                         }
-                        drawCircle(
-                            color = tokens.accent.copy(alpha = 0.22f),
-                            radius = nodeR + 9f * zoomScale.coerceIn(0.45f, 1.5f),
-                            center = pos
-                        )
-                        drawCircle(
-                            color = tokens.accent,
-                            radius = nodeR,
-                            center = pos
-                        )
-                        drawContext.canvas.nativeCanvas.drawText(
-                            note.title.take(22),
-                            pos.x,
-                            pos.y + nodeR + 28f * zoomScale.coerceIn(0.65f, 1.35f),
-                            textPaint
-                        )
                     }
                 }
             }
+
+            // DeX / Wide screen right-side collapsible "База знаний" drawer
+            if (useRightDrawer) {
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.CenterEnd)
+                        .fillMaxHeight()
+                        .padding(12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    AnimatedVisibility(
+                        visible = !dexDrawerExpanded,
+                        enter = fadeIn() + expandHorizontally(expandFrom = Alignment.End),
+                        exit = fadeOut() + shrinkHorizontally(shrinkTowards = Alignment.End)
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(18.dp),
+                            color = tokens.glassSurfaceElevated.copy(alpha = 0.92f),
+                            border = BorderStroke(1.dp, tokens.accent.copy(alpha = 0.45f)),
+                            shadowElevation = 8.dp,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(18.dp))
+                                .clickable { dexDrawerExpanded = true }
+                                .testTag("kb_dex_drawer_expand_tab")
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 14.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(Icons.Rounded.ChevronLeft, contentDescription = "Развернуть Базу знаний", tint = tokens.accent)
+                                Icon(McIcons.Knowledge, contentDescription = null, tint = tokens.accent, modifier = Modifier.size(20.dp))
+                                Text(
+                                    text = "${graph.notes.size}",
+                                    style = MaterialTheme.typography.labelLarge.copy(fontFamily = MonoTabularFontFamily, fontWeight = FontWeight.Bold),
+                                    color = tokens.textPrimary
+                                )
+                            }
+                        }
+                    }
+
+                    AnimatedVisibility(
+                        visible = dexDrawerExpanded,
+                        enter = fadeIn() + expandHorizontally(expandFrom = Alignment.End),
+                        exit = fadeOut() + shrinkHorizontally(shrinkTowards = Alignment.End)
+                    ) {
+                        GlassCard(
+                            elevated = true,
+                            cornerRadius = 24.dp,
+                            contentPadding = PaddingValues(14.dp),
+                            modifier = Modifier
+                                .width(340.dp)
+                                .fillMaxHeight()
+                                .testTag("kb_dex_drawer_panel")
+                        ) {
+                            Column(
+                                modifier = Modifier.fillMaxSize(),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Icon(McIcons.Knowledge, contentDescription = null, tint = tokens.accent, modifier = Modifier.size(20.dp))
+                                        Text(
+                                            text = "База знаний (${graph.notes.size})",
+                                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                            color = tokens.textPrimary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        IconButton(onClick = onCreateNote, modifier = Modifier.size(40.dp)) {
+                                            Icon(Icons.Rounded.Add, contentDescription = "Новая заметка", tint = tokens.accent)
+                                        }
+                                        IconButton(
+                                            onClick = { dexDrawerExpanded = false },
+                                            modifier = Modifier
+                                                .size(40.dp)
+                                                .testTag("kb_dex_drawer_collapse_button")
+                                        ) {
+                                            Icon(Icons.Rounded.ChevronRight, contentDescription = "Свернуть вправо", tint = tokens.textSecondary)
+                                        }
+                                    }
+                                }
+
+                                OutlinedTextField(
+                                    value = searchQuery,
+                                    onValueChange = onSearchQueryChange,
+                                    label = { Text("Поиск заметок") },
+                                    leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+
+                                if (overlayNotes.isEmpty()) {
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .fillMaxWidth(),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = "Заметки не найдены",
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = tokens.textMuted
+                                        )
+                                    }
+                                } else {
+                                    LazyColumn(
+                                        modifier = Modifier.weight(1f),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        items(overlayNotes, key = { "dex_${it.id}" }) { note ->
+                                            KnowledgeOverlayNoteRow(
+                                                note = note,
+                                                outgoing = graph.outgoingLinks[note.id].orEmpty().size,
+                                                incoming = graph.backlinks[note.id].orEmpty().size,
+                                                onClick = { onSelectNote(note) }
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            } else {
+                // Mobile Top Expanded "База знаний" Plaque (swipe down to collapse)
+                var topDragAccum by remember { mutableFloatStateOf(0f) }
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 6.dp)
+                ) {
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = mobilePlaqueExpanded,
+                        enter = fadeIn() + expandVertically(expandFrom = Alignment.Top),
+                        exit = fadeOut() + shrinkVertically(shrinkTowards = Alignment.Top),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                    GlassCard(
+                        elevated = true,
+                        cornerRadius = 22.dp,
+                        contentPadding = PaddingValues(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .pointerInput(Unit) {
+                                detectVerticalDragGestures(
+                                    onDragEnd = { topDragAccum = 0f },
+                                    onDragCancel = { topDragAccum = 0f }
+                                ) { change, dragAmount ->
+                                    if (dragAmount > 0f) {
+                                        change.consume()
+                                        topDragAccum += dragAmount
+                                        if (topDragAccum >= 52f) {
+                                            topDragAccum = 0f
+                                            mobilePlaqueExpanded = false
+                                        }
+                                    }
+                                }
+                            }
+                            .testTag("kb_mobile_top_plaque")
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Icon(McIcons.Knowledge, contentDescription = null, tint = tokens.accent, modifier = Modifier.size(18.dp))
+                                    Text(
+                                        text = "База знаний (${graph.notes.size})",
+                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                        color = tokens.textPrimary
+                                    )
+                                }
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    IconButton(onClick = onCreateNote, modifier = Modifier.size(40.dp)) {
+                                        Icon(Icons.Rounded.Add, contentDescription = "Новая заметка", tint = tokens.accent)
+                                    }
+                                    IconButton(
+                                        onClick = { mobilePlaqueExpanded = false },
+                                        modifier = Modifier
+                                            .size(40.dp)
+                                            .testTag("kb_mobile_collapse_button")
+                                    ) {
+                                        Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = "Свернуть плашку", tint = tokens.textSecondary)
+                                    }
+                                }
+                            }
+
+                            OutlinedTextField(
+                                value = searchQuery,
+                                onValueChange = onSearchQueryChange,
+                                label = { Text("Поиск заметок") },
+                                leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+
+                            if (overlayNotes.isNotEmpty()) {
+                                LazyColumn(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(max = 180.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    items(overlayNotes, key = { "mob_${it.id}" }) { note ->
+                                        KnowledgeOverlayNoteRow(
+                                            note = note,
+                                            outgoing = graph.outgoingLinks[note.id].orEmpty().size,
+                                            incoming = graph.backlinks[note.id].orEmpty().size,
+                                            onClick = { onSelectNote(note) }
+                                        )
+                                    }
+                                }
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.CenterHorizontally)
+                                    .width(40.dp)
+                                    .height(4.dp)
+                                    .clip(CircleShape)
+                                    .background(tokens.cardBorder)
+                            )
+                        }
+                    }
+                    }
+                }
+
+                // Mobile Bottom Plaque: Carousel Stack (ONLY in Knowledge Graph) or Compact Pill / MiniPlayer
+                val showCollapsedPill = !mobilePlaqueExpanded
+                if (showCollapsedPill || showMiniPlayerInGraph) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 8.dp)
+                    ) {
+                        if (showCollapsedPill && showMiniPlayerInGraph) {
+                            val pagerState = rememberPagerState(pageCount = { 2 })
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                HorizontalPager(
+                                    state = pagerState,
+                                    pageSpacing = 10.dp,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("kb_graph_carousel_stack")
+                                ) { page ->
+                                    if (page == 0) {
+                                        KnowledgeCompactPill(
+                                            noteCount = graph.notes.size,
+                                            onExpand = { mobilePlaqueExpanded = true },
+                                            onCreateNote = onCreateNote
+                                        )
+                                    } else {
+                                        MiniPlayerBar(
+                                            playerState = playerState,
+                                            onTogglePlayPause = onTogglePlayPause,
+                                            onNext = onNextTrack,
+                                            onOpenMusic = onOpenMusic,
+                                            onDismiss = onDismissMiniPlayer
+                                        )
+                                    }
+                                }
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    repeat(2) { idx ->
+                                        val active = pagerState.currentPage == idx
+                                        Box(
+                                            modifier = Modifier
+                                                .size(width = if (active) 16.dp else 6.dp, height = 6.dp)
+                                                .clip(CircleShape)
+                                                .background(if (active) tokens.accent else tokens.cardBorder)
+                                        )
+                                    }
+                                }
+                            }
+                        } else if (showCollapsedPill) {
+                            KnowledgeCompactPill(
+                                noteCount = graph.notes.size,
+                                onExpand = { mobilePlaqueExpanded = true },
+                                onCreateNote = onCreateNote
+                            )
+                        } else {
+                            MiniPlayerBar(
+                                playerState = playerState,
+                                onTogglePlayPause = onTogglePlayPause,
+                                onNext = onNextTrack,
+                                onOpenMusic = onOpenMusic,
+                                onDismiss = onDismissMiniPlayer
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun KnowledgeCompactPill(
+    noteCount: Int,
+    onExpand: () -> Unit,
+    onCreateNote: () -> Unit
+) {
+    val tokens = LocalMcTheme.current
+    GlassCard(
+        elevated = true,
+        cornerRadius = 18.dp,
+        onClick = onExpand,
+        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("kb_mobile_compact_pill")
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.weight(1f)
+            ) {
+                Icon(McIcons.Knowledge, contentDescription = null, tint = tokens.accent, modifier = Modifier.size(20.dp))
+                Column {
+                    Text(
+                        text = "База знаний",
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                        color = tokens.textPrimary
+                    )
+                    Text(
+                        text = "Заметок: $noteCount · Нажмите, чтобы развернуть",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = tokens.textSecondary
+                    )
+                }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = onCreateNote, modifier = Modifier.size(36.dp)) {
+                    Icon(Icons.Rounded.Add, contentDescription = "Новая заметка", tint = tokens.accent)
+                }
+                Icon(Icons.Rounded.KeyboardArrowUp, contentDescription = "Развернуть", tint = tokens.textSecondary)
+            }
+        }
+    }
+}
+
+@Composable
+private fun KnowledgeOverlayNoteRow(
+    note: KnowledgeNoteEntity,
+    outgoing: Int,
+    incoming: Int,
+    onClick: () -> Unit
+) {
+    val tokens = LocalMcTheme.current
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = tokens.cardSurface,
+        border = BorderStroke(1.dp, tokens.cardBorder),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick)
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Text(
+                text = note.title,
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                color = tokens.textPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = "↑$outgoing ↓$incoming · ${computeNoteCharCount(note)} симв.${if (note.content.isNotBlank()) " · ${note.content.replace("\n", " ")}" else ""}",
+                style = MaterialTheme.typography.labelSmall,
+                color = tokens.textSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }
@@ -903,9 +1505,9 @@ private fun NoteEditorDialog(
         title = { Text("Новая заметка") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("Название") }, singleLine = true)
-                OutlinedTextField(value = content, onValueChange = { content = it }, label = { Text("Текст ([[ссылка]])") }, minLines = 3)
-                OutlinedTextField(value = sources, onValueChange = { sources = it }, label = { Text("Источники") }, singleLine = true)
+                OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("Название") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = content, onValueChange = { content = it }, label = { Text("Текст ([[ссылка]])") }, minLines = 3, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = sources, onValueChange = { sources = it }, label = { Text("Источники") }, singleLine = true, modifier = Modifier.fillMaxWidth())
             }
         },
         confirmButton = {

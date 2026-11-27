@@ -28,24 +28,69 @@ object TelegramBotClient {
             .build()
     }
 
+    private const val MAX_BOT_UPLOAD_BYTES = 49L * 1024L * 1024L
+
     fun resolveChatId(rawChatId: String, fallbackChannel: String): String {
         val primary = rawChatId.trim().ifBlank { fallbackChannel.trim() }
         if (primary.isEmpty()) return ""
-        if (primary.startsWith("-100") || primary.startsWith("-") && primary.drop(1).all { it.isDigit() }) {
+        if (primary.startsWith("-100") && primary.drop(4).all { it.isDigit() } && primary.length > 4) {
             return primary
         }
-        val cleaned = primary
+        if (primary.startsWith("-") && primary.drop(1).all { it.isDigit() } && primary.length > 1) {
+            return primary
+        }
+        var path = primary
+            .substringBefore('?')
+            .substringBefore('#')
             .removePrefix("https://")
             .removePrefix("http://")
             .removePrefix("t.me/")
             .removePrefix("telegram.me/")
             .trim('/')
-            .substringBefore('/')
+        if (path.startsWith("s/")) {
+            path = path.removePrefix("s/")
+        }
+        if (path.startsWith("c/")) {
+            val channelNum = path.removePrefix("c/").substringBefore('/').trim()
+            if (channelNum.isNotEmpty() && channelNum.all { it.isDigit() }) {
+                return "-100$channelNum"
+            }
+        }
+        val cleaned = path.substringBefore('/').trim()
         return when {
             cleaned.isEmpty() -> ""
             cleaned.startsWith("@") -> cleaned
             cleaned.all { it.isDigit() } -> cleaned
             else -> "@$cleaned"
+        }
+    }
+
+    private fun normalizeBotToken(raw: String): String {
+        val trimmed = raw.trim()
+        return when {
+            trimmed.startsWith("bot", ignoreCase = true) && trimmed.drop(3).firstOrNull()?.isDigit() == true ->
+                trimmed.drop(3).trim()
+            trimmed.startsWith("Bot ") -> trimmed.removePrefix("Bot ").trim()
+            else -> trimmed
+        }
+    }
+
+    private fun imageMimeForFile(file: File): String {
+        return when (file.extension.lowercase()) {
+            "png" -> "image/png"
+            "webp" -> "image/webp"
+            "gif" -> "image/gif"
+            else -> "image/jpeg"
+        }
+    }
+
+    private fun audioMimeForFile(file: File): String {
+        return when (file.extension.lowercase()) {
+            "m4a", "aac" -> "audio/mp4"
+            "ogg", "opus" -> "audio/ogg"
+            "wav" -> "audio/wav"
+            "flac" -> "audio/flac"
+            else -> "audio/mpeg"
         }
     }
 
@@ -74,7 +119,7 @@ object TelegramBotClient {
         mediaItems: List<TelegramMediaUpload>
     ): Result<String> = withContext(Dispatchers.IO) {
         runCatching {
-            val token = botToken.trim().removePrefix("bot")
+            val token = normalizeBotToken(botToken)
             require(token.contains(":")) {
                 "Укажите корректный Token Telegram-бота в Настройках"
             }
@@ -83,6 +128,11 @@ object TelegramBotClient {
             }
 
             val existingMedia = mediaItems.filter { it.file.exists() && it.file.length() > 0L }.take(10)
+            existingMedia.forEach { item ->
+                require(item.file.length() <= MAX_BOT_UPLOAD_BYTES) {
+                    "Файл ${item.file.name} больше 50 МБ — лимит Telegram Bot API"
+                }
+            }
             val safeCaption = if (text.length > 1020) text.take(1017) + "..." else text
 
             when {
@@ -112,6 +162,51 @@ object TelegramBotClient {
         }
     }
 
+    suspend fun sendAudioFile(
+        botToken: String,
+        chatId: String,
+        audioFile: File,
+        title: String,
+        performer: String,
+        caption: String = ""
+    ): Result<String> = withContext(Dispatchers.IO) {
+        runCatching {
+            val token = normalizeBotToken(botToken)
+            require(token.contains(":")) {
+                "Укажите корректный Token Telegram-бота в Настройках"
+            }
+            require(chatId.isNotBlank()) {
+                "Укажите @канал или Chat ID в Настройках или Профиле"
+            }
+            require(audioFile.exists() && audioFile.length() > 0L) {
+                "Аудиофайл недоступен для отправки"
+            }
+            require(audioFile.length() <= MAX_BOT_UPLOAD_BYTES) {
+                "Аудиофайл превышает 50 МБ (лимит Telegram Bot API)"
+            }
+            val mediaType = audioMimeForFile(audioFile).toMediaType()
+            val safeTitle = title.ifBlank { audioFile.nameWithoutExtension }.take(128)
+            val safePerformer = performer.ifBlank { "Неизвестный исполнитель" }.take(128)
+            val multipart = MultipartBody.Builder()
+                .setType(MultipartBody.FORM)
+                .addFormDataPart("chat_id", chatId)
+                .addFormDataPart("title", safeTitle)
+                .addFormDataPart("performer", safePerformer)
+                .apply {
+                    val cleanCap = caption.trim().take(1020)
+                    if (cleanCap.isNotBlank()) addFormDataPart("caption", cleanCap)
+                }
+                .addFormDataPart("audio", audioFile.name, audioFile.asRequestBody(mediaType))
+                .build()
+            val request = Request.Builder()
+                .url("https://api.telegram.org/bot$token/sendAudio")
+                .post(multipart)
+                .build()
+            executeTelegramRequest(request)
+            "Трек «$safeTitle» загружен в Telegram-канал"
+        }
+    }
+
     private fun sendMessage(token: String, chatId: String, text: String) {
         val bodyJson = JSONObject()
             .put("chat_id", chatId)
@@ -125,7 +220,7 @@ object TelegramBotClient {
     }
 
     private fun sendSinglePhoto(token: String, chatId: String, file: File, caption: String) {
-        val mediaType = "image/*".toMediaType()
+        val mediaType = imageMimeForFile(file).toMediaType()
         val multipart = MultipartBody.Builder()
             .setType(MultipartBody.FORM)
             .addFormDataPart("chat_id", chatId)
@@ -183,7 +278,7 @@ object TelegramBotClient {
             }
             mediaArray.put(entry)
 
-            val mime = if (item.isVideo) "video/mp4" else "image/*"
+            val mime = if (item.isVideo) "video/mp4" else imageMimeForFile(item.file)
             multipartBuilder.addFormDataPart(
                 attachKey,
                 item.file.name,

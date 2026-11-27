@@ -9,6 +9,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
@@ -21,6 +22,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -63,6 +65,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
 import com.example.core.designsystem.EmptyStateCard
 import com.example.core.designsystem.GlassButton
@@ -197,11 +200,19 @@ fun IdeaVaultScreen(
         ideas.sumOf { LocalMediaStorage.parsePhotoRefs(it.photoPathsJson, it.imageUri).size }
     }
 
-    LazyColumn(
+    BoxWithConstraints(
         modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        contentAlignment = Alignment.TopCenter
     ) {
+        val isWide = maxWidth >= 820.dp
+
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .widthIn(max = 1280.dp),
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
         item(key = "timeline_header") {
             SectionHeader(
                 title = "My Timeline",
@@ -356,6 +367,42 @@ fun IdeaVaultScreen(
                     }
                 )
             }
+        } else if (isWide) {
+            val chunked = filtered.chunked(2)
+            items(chunked, key = { row -> "tl_row_${row.first().id}" }) { rowItems ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    verticalAlignment = Alignment.Top
+                ) {
+                    rowItems.forEach { entry ->
+                        Box(modifier = Modifier.weight(1f)) {
+                            TimelineEventRow(
+                                entry = entry,
+                                isLast = true,
+                                onEdit = {
+                                    editingEntry = entry
+                                    editorDefaultEpochDay = resolveIdeaEpochDay(entry)
+                                    showEditorDialog = true
+                                },
+                                onDeleteRequest = { pendingDeleteEntry = entry },
+                                onShareTelegram = { shareTimelineEntryToTelegram(context, entry, telegramChannel) },
+                                onPhotoClick = { photos, photoIdx ->
+                                    lightboxState = LightboxState(
+                                        title = entry.title,
+                                        dateText = formatEpochDayFull(resolveIdeaEpochDay(entry)),
+                                        photos = photos,
+                                        index = photoIdx
+                                    )
+                                }
+                            )
+                        }
+                    }
+                    if (rowItems.size == 1) {
+                        Spacer(modifier = Modifier.weight(1f))
+                    }
+                }
+            }
         } else {
             itemsIndexed(filtered, key = { _, entry -> entry.id }) { index, entry ->
                 val isLast = index == filtered.lastIndex
@@ -380,6 +427,7 @@ fun IdeaVaultScreen(
                 )
             }
         }
+        }
     }
 
     if (showEditorDialog) {
@@ -400,6 +448,10 @@ fun IdeaVaultScreen(
     pendingDeleteEntry?.let { entry ->
         AlertDialog(
             onDismissRequest = { pendingDeleteEntry = null },
+            properties = DialogProperties(usePlatformDefaultWidth = false),
+            modifier = Modifier
+                .fillMaxWidth(0.92f)
+                .widthIn(max = 520.dp),
             title = { Text("Удалить событие?") },
             text = {
                 Text("Запись «${entry.title}» (${formatEpochDayFull(resolveIdeaEpochDay(entry))}) будет удалена из My Timeline.")

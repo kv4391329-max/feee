@@ -64,6 +64,8 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.FileOutputStream
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -92,124 +94,130 @@ class MainViewModel(
     val focusManager = container.focusSessionManager
 
     val profile: StateFlow<UserProfile> = prefs.profileFlow
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), UserProfile())
+        .stateIn(viewModelScope, SharingStarted.Eagerly, UserProfile())
 
     val atmosphere: StateFlow<AtmosphereConfig> = prefs.atmosphereFlow
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), AtmosphereConfig())
+        .stateIn(viewModelScope, SharingStarted.Eagerly, AtmosphereConfig())
 
     val focusSettings: StateFlow<FocusSettings> = prefs.focusSettingsFlow
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), FocusSettings())
+        .stateIn(viewModelScope, SharingStarted.Eagerly, FocusSettings())
 
     val notificationSettings: StateFlow<NotificationSettings> = prefs.notificationSettingsFlow
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), NotificationSettings())
+        .stateIn(viewModelScope, SharingStarted.Eagerly, NotificationSettings())
 
     val customExpenseCategories: StateFlow<Set<String>> = prefs.customExpenseCategoriesFlow
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptySet())
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
 
     val hideHomeBalance: StateFlow<Boolean> = prefs.hideHomeBalanceFlow
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
+        .stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
     val appUpdateUrl: StateFlow<String> = prefs.appUpdateUrlFlow
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), "")
+        .stateIn(viewModelScope, SharingStarted.Eagerly, "")
 
     val focusSessions: StateFlow<List<FocusSessionEntity>> = repo.focusSessions
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     val focusStats: StateFlow<FocusProgressStats> = focusSessions
         .map { repo.computeFocusStats(it) }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), FocusProgressStats())
+        .stateIn(viewModelScope, SharingStarted.Eagerly, FocusProgressStats())
 
     val projects: StateFlow<List<ProjectEntity>> = repo.projects
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     val milestones: StateFlow<List<ProjectMilestoneEntity>> = repo.projectMilestones
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     val actions: StateFlow<List<ProjectActionEntity>> = repo.projectActions
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     val projectNotes: StateFlow<List<ProjectNoteEntity>> = repo.projectNotes
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     val projectExpenses: StateFlow<List<ProjectExpenseEntity>> = repo.projectExpenses
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     val ideas: StateFlow<List<IdeaEntity>> = repo.ideas
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     val ideaCategories: StateFlow<List<IdeaCategoryEntity>> = repo.ideaCategories
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     val weightEntries: StateFlow<List<WeightEntryEntity>> = repo.weightEntries
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     val knowledgeNotes: StateFlow<List<KnowledgeNoteEntity>> = repo.knowledgeNotes
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     val knowledgeGraph: StateFlow<KnowledgeLinkGraph> = knowledgeNotes
         .map { repo.buildKnowledgeGraph(it) }
         .stateIn(
             viewModelScope,
-            SharingStarted.WhileSubscribed(5000),
+            SharingStarted.Eagerly,
             KnowledgeLinkGraph(emptyList(), emptyMap(), emptyMap())
         )
 
     val books: StateFlow<List<BookEntity>> = repo.books
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     val wishlist: StateFlow<List<WishlistItemEntity>> = repo.wishlist
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     val challenges: StateFlow<List<ChallengeEntity>> = repo.challenges
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     val challengeDays: StateFlow<List<ChallengeDayEntity>> = repo.challengeDays
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     val habits: StateFlow<List<HabitEntity>> = repo.habits
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     val habitLogs: StateFlow<List<HabitLogEntity>> = repo.habitLogs
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     val transactions: StateFlow<List<FinanceTransactionEntity>> = repo.transactions
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     val assets: StateFlow<List<AssetItemEntity>> = repo.assets
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     val workInfo: StateFlow<List<WorkInfoEntity>> = repo.workInfo
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     val videoDrafts: StateFlow<List<VideoTelegramDraftEntity>> = repo.videoDrafts
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     val whatIfScenarios: StateFlow<List<WhatIfScenarioEntity>> = repo.whatIfScenarios
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     val whatIfBranches: StateFlow<List<WhatIfBranchEntity>> = repo.whatIfBranches
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     val reminders: StateFlow<List<ReminderEntity>> = repo.reminders
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     val archiveTimeline: StateFlow<List<ArchiveTimelineItem>> = repo.observeArchiveTimeline()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     val aiProvider: StateFlow<AiProviderMode> = prefs.aiProviderFlow
         .map { id -> AiProviderMode.entries.find { it.id == id } ?: AiProviderMode.GEMINI }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), AiProviderMode.GEMINI)
+        .stateIn(viewModelScope, SharingStarted.Eagerly, AiProviderMode.GEMINI)
 
     val geminiApiKey: StateFlow<String> = prefs.geminiApiKeyFlow
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), "")
+        .stateIn(viewModelScope, SharingStarted.Eagerly, "")
 
     val geminiModel: StateFlow<String> = prefs.geminiModelFlow
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), "gemini-2.5-flash")
+        .stateIn(viewModelScope, SharingStarted.Eagerly, "gemini-2.5-flash")
 
     val openAiApiKey: StateFlow<String> = prefs.openAiApiKeyFlow
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), "")
+        .stateIn(viewModelScope, SharingStarted.Eagerly, "")
 
     val openAiModel: StateFlow<String> = prefs.openAiModelFlow
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), "gpt-4o-mini")
+        .stateIn(viewModelScope, SharingStarted.Eagerly, "gpt-4o-mini")
 
     val hasAiApiKey: StateFlow<Boolean> = combine(geminiApiKey, openAiApiKey) { gem, oai ->
         gem.isNotBlank() || oai.isNotBlank()
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
     val telegramBotToken: StateFlow<String> = prefs.telegramBotTokenFlow
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), "")
+        .stateIn(viewModelScope, SharingStarted.Eagerly, "")
 
     val telegramChatId: StateFlow<String> = prefs.telegramChatIdFlow
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), "")
+        .stateIn(viewModelScope, SharingStarted.Eagerly, "")
+
+    val isInitialLoaded: StateFlow<Boolean> = combine(
+        combine(prefs.atmosphereFlow, prefs.focusSettingsFlow, prefs.profileFlow) { _, _, _ -> Unit },
+        combine(repo.focusSessions, repo.reminders, repo.ideas) { _, _, _ -> Unit }
+    ) { _, _ -> true }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
     private val _aiMessages = MutableStateFlow<List<AiChatMessage>>(emptyList())
     val aiMessages: StateFlow<List<AiChatMessage>> = _aiMessages.asStateFlow()
@@ -267,7 +275,7 @@ class MainViewModel(
         _isScanningMusic
     ) { base, status, scanning ->
         base.copy(scanStatus = status, isScanning = scanning)
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), MusicLibraryUiState())
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, MusicLibraryUiState())
 
     private val _statusBanner = MutableStateFlow<String?>(null)
     val statusBanner: StateFlow<String?> = _statusBanner.asStateFlow()
@@ -578,13 +586,20 @@ class MainViewModel(
 
     // Reminders / To-Do
     fun upsertReminder(reminder: ReminderEntity) = viewModelScope.launch {
-        repo.upsertReminder(reminder)
+        val insertedId = repo.upsertReminder(reminder)
+        val persisted = reminder.copy(id = if (reminder.id > 0L) reminder.id else insertedId)
+        ReminderScheduler.scheduleTaskReminder(appContext, persisted)
+        WidgetUpdater.updateAllNow(appContext)
     }
     fun toggleReminderDone(reminder: ReminderEntity) = viewModelScope.launch {
-        repo.toggleReminderDone(reminder)
+        val updated = repo.toggleReminderDone(reminder)
+        ReminderScheduler.scheduleTaskReminder(appContext, updated)
+        WidgetUpdater.updateAllNow(appContext)
     }
     fun deleteReminder(reminder: ReminderEntity) = viewModelScope.launch {
+        ReminderScheduler.cancelTaskReminder(appContext, reminder.id)
         repo.deleteReminder(reminder)
+        WidgetUpdater.updateAllNow(appContext)
     }
 
     // AI Assistant
@@ -711,6 +726,105 @@ class MainViewModel(
                 _statusBanner.value = msg
                 onComplete(Result.failure(IllegalStateException(msg, err)))
             }
+        }
+    }
+
+    fun uploadTrackToTelegram(
+        track: AudioTrackEntity,
+        caption: String = "",
+        onComplete: ((Result<String>) -> Unit)? = null
+    ) {
+        viewModelScope.launch {
+            val botToken = telegramBotToken.value.trim()
+            val chatId = TelegramBotClient.resolveChatId(
+                rawChatId = telegramChatId.value,
+                fallbackChannel = profile.value.telegramChannel
+            )
+            if (botToken.isBlank() || chatId.isBlank()) {
+                val err = IllegalStateException("Укажите Token бота и @канал в Настройках.")
+                _statusBanner.value = err.message
+                onComplete?.invoke(Result.failure(err))
+                return@launch
+            }
+
+            _statusBanner.value = "Отправка «${track.title}» в Telegram…"
+            val uri = runCatching { Uri.parse(track.uri) }.getOrNull()
+            if (uri == null) {
+                val err = IllegalStateException("Некорректный адрес аудиофайла")
+                _statusBanner.value = err.message
+                onComplete?.invoke(Result.failure(err))
+                return@launch
+            }
+
+            val guessedExt = track.uri.substringBefore('?').substringAfterLast('.', "").lowercase()
+                .takeIf { it in setOf("mp3", "m4a", "aac", "ogg", "opus", "flac", "wav") }
+                ?: runCatching {
+                    appContext.contentResolver.getType(uri)?.let { mime ->
+                        android.webkit.MimeTypeMap.getSingleton().getExtensionFromMimeType(mime)?.lowercase()
+                    }
+                }.getOrNull()?.takeIf { it in setOf("mp3", "m4a", "aac", "ogg", "opus", "flac", "wav") }
+                ?: "mp3"
+            val ext = guessedExt
+            val maxBytes = 49L * 1024L * 1024L
+
+            val result = withContext(Dispatchers.IO) {
+                val tempFile = File(appContext.cacheDir, "tg_audio_${System.currentTimeMillis()}.$ext")
+                try {
+                    val input = if (uri.scheme == "file") {
+                        uri.path?.let { File(it).takeIf { f -> f.exists() }?.inputStream() }
+                    } else {
+                        appContext.contentResolver.openInputStream(uri)
+                    } ?: return@withContext Result.failure(
+                        IllegalStateException("Нет доступа к файлу трека")
+                    )
+
+                    var total = 0L
+                    input.use { src ->
+                        FileOutputStream(tempFile).use { dst ->
+                            val buf = ByteArray(16 * 1024)
+                            while (true) {
+                                val read = src.read(buf)
+                                if (read <= 0) break
+                                total += read
+                                if (total > maxBytes) {
+                                    return@withContext Result.failure(
+                                        IllegalStateException("Трек больше 49 МБ (ограничение Telegram Bot API)")
+                                    )
+                                }
+                                dst.write(buf, 0, read)
+                            }
+                        }
+                    }
+
+                    val finalCaption = caption.trim().ifBlank {
+                        buildString {
+                            append(track.title)
+                            if (track.artist.isNotBlank() && track.artist != "<unknown>") {
+                                append(" — ").append(track.artist)
+                            }
+                        }
+                    }
+                    TelegramBotClient.sendAudioFile(
+                        botToken = botToken,
+                        chatId = chatId,
+                        audioFile = tempFile,
+                        title = track.title,
+                        performer = track.artist,
+                        caption = finalCaption
+                    )
+                } catch (e: Exception) {
+                    Result.failure(e)
+                } finally {
+                    runCatching { if (tempFile.exists()) tempFile.delete() }
+                }
+            }
+
+            result.onSuccess { msg ->
+                _statusBanner.value = msg
+            }.onFailure { err ->
+                _statusBanner.value = err.message ?: "Ошибка отправки аудио в Telegram"
+            }
+            onComplete?.invoke(result)
         }
     }
 

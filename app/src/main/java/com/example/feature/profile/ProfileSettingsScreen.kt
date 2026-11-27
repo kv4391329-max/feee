@@ -4,11 +4,11 @@ import android.app.Activity
 import android.media.RingtoneManager
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -59,11 +60,7 @@ import com.example.core.model.AtmosphereConfig
 import com.example.core.model.FocusSettings
 import com.example.core.model.NotificationSettings
 import com.example.core.model.UserProfile
-import com.example.data.local.LocalMediaStorage
 import com.example.data.local.WeightEntryEntity
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -102,7 +99,6 @@ fun ProfileSettingsScreen(
 ) {
     val context = LocalContext.current
     val tokens = LocalMcTheme.current
-    val scope = rememberCoroutineScope()
     var activeTab by remember(initialTab) { mutableIntStateOf(initialTab) }
 
     var selectedSettingsCategory by remember { mutableStateOf(SettingsCategory.ALL) }
@@ -121,35 +117,6 @@ fun ProfileSettingsScreen(
 
     var newWeightInput by remember { mutableStateOf("") }
     var newWeightNote by remember { mutableStateOf("") }
-
-    var pendingBgTarget by remember { mutableStateOf("global") }
-    fun handleBackgroundImport(target: String, uri: Uri?) {
-        if (uri == null) return
-        scope.launch {
-            val saved = withContext(Dispatchers.IO) {
-                LocalMediaStorage.saveBackgroundPhoto(context, uri, target)
-            }
-            if (saved == null) {
-                onShowMessage("Не удалось загрузить фото. Попробуйте кнопку «Файл».")
-                return@launch
-            }
-            val updated = when (target) {
-                "music" -> atmosphere.copy(musicBgImageUri = saved)
-                "focus" -> atmosphere.copy(focusBgImageUri = saved)
-                else -> atmosphere.copy(backgroundImageUri = saved)
-            }
-            onUpdateAtmosphere(updated)
-            onShowMessage("Фоновое изображение сохранено")
-        }
-    }
-
-    val bgVisualMediaPicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickVisualMedia()
-    ) { uri -> handleBackgroundImport(pendingBgTarget, uri) }
-
-    val bgDocumentFallbackPicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.GetContent()
-    ) { uri -> handleBackgroundImport(pendingBgTarget, uri) }
 
     val ringtonePicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartActivityForResult()
@@ -184,8 +151,11 @@ fun ProfileSettingsScreen(
     val targetWeightVal = profile.targetWeightKg.replace(',', '.').toDoubleOrNull()
     val weightDateFormatter = remember { DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm") }
 
+    Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
     LazyColumn(
-        modifier = modifier.fillMaxSize(),
+        modifier = Modifier
+            .fillMaxSize()
+            .widthIn(max = 1120.dp),
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
@@ -536,16 +506,6 @@ fun ProfileSettingsScreen(
                     onSaveOpenAiConfig = onSaveOpenAiConfig,
                     onSaveTelegramBotConfig = onSaveTelegramBotConfig,
                     onSaveAppUpdateUrl = onSaveAppUpdateUrl,
-                    onPickBackgroundPhoto = { target, useDocumentPicker ->
-                        pendingBgTarget = target
-                        if (useDocumentPicker) {
-                            bgDocumentFallbackPicker.launch("image/*")
-                        } else {
-                            bgVisualMediaPicker.launch(
-                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                            )
-                        }
-                    },
                     onLaunchNotifPermission = {
                         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
                             notifPermLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
@@ -558,5 +518,6 @@ fun ProfileSettingsScreen(
                 )
             }
         }
+    }
     }
 }

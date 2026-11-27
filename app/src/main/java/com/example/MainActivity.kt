@@ -18,6 +18,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -35,11 +36,14 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.DesktopWindows
 import androidx.compose.material.icons.rounded.Keyboard
@@ -84,6 +88,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
@@ -140,6 +145,16 @@ class MainActivity : ComponentActivity() {
         dexOverrideFromConfig = DeXModeDetector.isSamsungDeXActive(this)
 
         setContent {
+            val isInitialLoaded by viewModel.isInitialLoaded.collectAsStateWithLifecycle()
+            if (!isInitialLoaded) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color(0xFF0E1016))
+                )
+                return@setContent
+            }
+
             val windowSizeClass = calculateWindowSizeClass(this)
             val isWideScreen = windowSizeClass.widthSizeClass != WindowWidthSizeClass.Compact
             val context = LocalContext.current
@@ -160,12 +175,12 @@ class MainActivity : ComponentActivity() {
             val effectiveAtmosphere = if (focusState.isActive) {
                 atmosphere.copy(amoledBlackEnabled = atmosphere.focusAmoledBlack)
             } else {
-                atmosphere
+                atmosphere.copy(amoledBlackEnabled = false)
             }
 
             MainCharacterTheme(atmosphere = effectiveAtmosphere) {
                 LiquidLightBackground(
-                    atmosphere = atmosphere,
+                    atmosphere = effectiveAtmosphere,
                     isFocusMode = focusState.isActive,
                     focusGradientBrightness = focusSettings.gradientBrightness,
                     focusFlashBoostPercent = focusSettings.focusFlashBoostPercent,
@@ -180,6 +195,7 @@ class MainActivity : ComponentActivity() {
                         isDeXMode = isDeXMode,
                         isAutoDeXDetected = isAutoDeXDetected,
                         isFocusActive = focusState.isActive,
+                        isGraphOpen = isGraphOpen,
                         pendingDeepRoute = pendingDeepRoute,
                         onConsumeDeepRoute = { pendingDeepRoute = null },
                         onRouteChanged = { isMusicRoute = (it == "music") },
@@ -253,6 +269,7 @@ private fun MainCommandCenterHost(
     isDeXMode: Boolean,
     isAutoDeXDetected: Boolean,
     isFocusActive: Boolean,
+    isGraphOpen: Boolean,
     pendingDeepRoute: String?,
     onConsumeDeepRoute: () -> Unit,
     onRouteChanged: (String) -> Unit,
@@ -386,6 +403,9 @@ private fun MainCommandCenterHost(
             }
             else -> {
                 navController.navigate(route) {
+                    popUpTo(navController.graph.findStartDestination().id) {
+                        saveState = true
+                    }
                     launchSingleTop = true
                     restoreState = true
                 }
@@ -571,8 +591,9 @@ private fun MainCommandCenterHost(
                         .fillMaxWidth()
                         .navigationBarsPadding()
                 ) {
+                    val showBottomMiniPlayer = showMiniPlayer && !(currentRoute == "knowledge" && isGraphOpen)
                     AnimatedVisibility(
-                        visible = showMiniPlayer,
+                        visible = showBottomMiniPlayer,
                         enter = fadeIn(tween(220)) + expandVertically(tween(260)),
                         exit = fadeOut(tween(180)) + shrinkVertically(tween(220))
                     ) {
@@ -669,43 +690,42 @@ private fun MainCommandCenterHost(
                 Surface(
                     color = tokens.glassSurfaceElevated,
                     border = BorderStroke(1.dp, tokens.glassBorder),
-                    modifier = Modifier.fillMaxHeight()
+                    modifier = Modifier
+                        .width(88.dp)
+                        .fillMaxHeight()
                 ) {
-                    LazyColumn(
-                        contentPadding = PaddingValues(vertical = 12.dp, horizontal = 6.dp),
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .verticalScroll(rememberScrollState())
+                            .padding(vertical = 12.dp, horizontal = 6.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        item {
-                            NavigationRail(
-                                containerColor = Color.Transparent,
-                                windowInsets = WindowInsets(0)
-                            ) {
-                                NavigationRailItem(
-                                    selected = false,
-                                    onClick = { showFocusConfirmDialog = true },
-                                    icon = { Icon(McIcons.Focus, contentDescription = "Войти в фокус") },
-                                    label = { Text("Фокус") },
-                                    colors = NavigationRailItemDefaults.colors(
-                                        unselectedIconColor = tokens.accent,
-                                        unselectedTextColor = tokens.accent
-                                    )
+                        NavigationRailItem(
+                            selected = false,
+                            onClick = { showFocusConfirmDialog = true },
+                            icon = { Icon(McIcons.Focus, contentDescription = "Войти в фокус") },
+                            label = { Text("Фокус", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            colors = NavigationRailItemDefaults.colors(
+                                unselectedIconColor = tokens.accent,
+                                unselectedTextColor = tokens.accent
+                            )
+                        )
+                        allSections.forEach { sec ->
+                            NavigationRailItem(
+                                selected = currentRoute == sec.route,
+                                onClick = { navigateTo(sec.route) },
+                                icon = { Icon(sec.icon, contentDescription = sec.label) },
+                                label = { Text(sec.label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                colors = NavigationRailItemDefaults.colors(
+                                    selectedIconColor = tokens.accent,
+                                    selectedTextColor = tokens.accent,
+                                    indicatorColor = tokens.accent.copy(alpha = 0.16f),
+                                    unselectedIconColor = tokens.textSecondary,
+                                    unselectedTextColor = tokens.textSecondary
                                 )
-                                allSections.forEach { sec ->
-                                    NavigationRailItem(
-                                        selected = currentRoute == sec.route,
-                                        onClick = { navigateTo(sec.route) },
-                                        icon = { Icon(sec.icon, contentDescription = sec.label) },
-                                        label = { Text(sec.label, maxLines = 1) },
-                                        colors = NavigationRailItemDefaults.colors(
-                                            selectedIconColor = tokens.accent,
-                                            selectedTextColor = tokens.accent,
-                                            indicatorColor = tokens.accent.copy(alpha = 0.16f),
-                                            unselectedIconColor = tokens.textSecondary,
-                                            unselectedTextColor = tokens.textSecondary
-                                        )
-                                    )
-                                }
-                            }
+                            )
                         }
                     }
                 }
@@ -720,7 +740,7 @@ private fun MainCommandCenterHost(
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
-                        .widthIn(max = 1080.dp)
+                        .widthIn(max = if (isDeXMode || isWideScreen) 1360.dp else 640.dp)
                 ) {
 
                     if (isDeXMode && currentRoute != "music") {
@@ -765,6 +785,21 @@ private fun MainCommandCenterHost(
                         }
                     }
 
+                    AnimatedVisibility(
+                        visible = isWideScreen && showMiniPlayer && currentRoute != "music",
+                        enter = fadeIn(tween(220)) + expandVertically(tween(260)),
+                        exit = fadeOut(tween(180)) + shrinkVertically(tween(220))
+                    ) {
+                        MiniPlayerBar(
+                            playerState = playerState,
+                            onTogglePlayPause = { viewModel.musicController.togglePlayPause() },
+                            onNext = { viewModel.musicController.next() },
+                            onOpenMusic = { navigateTo("music") },
+                            onDismiss = { miniPlayerDismissed = true },
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
+                        )
+                    }
+
                     NavHost(
                         navController = navController,
                         startDestination = "home",
@@ -778,12 +813,13 @@ private fun MainCommandCenterHost(
                                 projects = projects,
                                 reminders = reminders,
                                 transactions = transactions,
+                                ideas = ideas,
                                 hideBalance = hideHomeBalance,
                                 hasAiApiKey = hasAiApiKey,
                                 telegramBotConfigured = telegramBotToken.isNotBlank() &&
                                     (telegramChatId.isNotBlank() || profile.telegramChannel.isNotBlank()),
                                 telegramChannelDisplay = telegramChatId.ifBlank { profile.telegramChannel },
-                                isWideScreen = isWideScreen,
+                                isWideScreen = isWideScreen || isDeXMode,
                                 onEnterFocus = { showFocusConfirmDialog = true },
                                 onNavigate = navigateTo,
                                 onToggleReminderDone = { viewModel.toggleReminderDone(it) },
@@ -837,12 +873,16 @@ private fun MainCommandCenterHost(
                         composable("knowledge") {
                             KnowledgeBaseScreen(
                                 graph = knowledgeGraph,
+                                isDeXMode = isDeXMode,
+                                isWideScreen = isWideScreen || isDeXMode,
+                                showMiniPlayerInGraph = !isWideScreen && showMiniPlayer,
+                                playerState = playerState,
+                                onTogglePlayPause = { viewModel.musicController.togglePlayPause() },
+                                onNextTrack = { viewModel.musicController.next() },
+                                onOpenMusic = { navigateTo("music") },
+                                onDismissMiniPlayer = { miniPlayerDismissed = true },
                                 onUpsertNote = { viewModel.upsertKnowledgeNote(it) },
                                 onDeleteNote = { viewModel.deleteKnowledgeNote(it) },
-                                graphTouchFlashesEnabled = atmosphere.graphTouchFlashesEnabled,
-                                onToggleGraphTouchFlashes = { enabled ->
-                                    viewModel.updateAtmosphere(atmosphere.copy(graphTouchFlashesEnabled = enabled))
-                                },
                                 graphSpacePhysicsEnabled = atmosphere.graphSpacePhysicsEnabled,
                                 onToggleGraphSpacePhysics = { enabled ->
                                     viewModel.updateAtmosphere(atmosphere.copy(graphSpacePhysicsEnabled = enabled))
@@ -933,6 +973,11 @@ private fun MainCommandCenterHost(
                                 library = musicLibrary,
                                 playerState = playerState,
                                 musicController = viewModel.musicController,
+                                telegramBotConfigured = telegramBotToken.isNotBlank() &&
+                                    (telegramChatId.isNotBlank() || profile.telegramChannel.isNotBlank()),
+                                onUploadTrackToTelegram = { track, onComplete ->
+                                    viewModel.uploadTrackToTelegram(track = track, onComplete = onComplete)
+                                },
                                 onRefreshScan = { viewModel.scanMusicLibrary() },
                                 onAddSafFolder = { viewModel.addSafMusicFolder(it) },
                                 onPermissionResult = { viewModel.refreshMusicScanStatus(forceRescan = true) },
@@ -1020,21 +1065,6 @@ private fun MainCommandCenterHost(
                                 onToggleBranch = { viewModel.toggleWhatIfBranch(it) }
                             )
                         }
-                    }
-
-                    AnimatedVisibility(
-                        visible = isWideScreen && showMiniPlayer && currentRoute != "music",
-                        enter = fadeIn(tween(220)) + expandVertically(tween(260)),
-                        exit = fadeOut(tween(180)) + shrinkVertically(tween(220))
-                    ) {
-                        MiniPlayerBar(
-                            playerState = playerState,
-                            onTogglePlayPause = { viewModel.musicController.togglePlayPause() },
-                            onNext = { viewModel.musicController.next() },
-                            onOpenMusic = { navigateTo("music") },
-                            onDismiss = { miniPlayerDismissed = true },
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
-                        )
                     }
                 }
             }

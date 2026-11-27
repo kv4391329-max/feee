@@ -35,6 +35,7 @@ data class AtmosphereConfig(
     val cardCornerRadiusDp: Int = 24,
     val highContrastCards: Boolean = false,
     val softShadowsEnabled: Boolean = true,
+    val cardShadowIntensity: Float = 0.6f,
     val cardColorArgb: Long? = null,
     val cardBrightness: Float = 0.55f,
     val cardBorderIntensity: Float = 0.35f,
@@ -67,7 +68,7 @@ data class AtmosphereConfig(
         get() = customAccentArgb?.let { Color(it) } ?: preset.accent
 
     val effectiveBaseBg: Color
-        get() = if (amoledBlackEnabled) Color(0xFF000000) else preset.baseBg
+        get() = preset.baseBg
 
     val musicPreset: AtmospherePreset
         get() = AtmospherePresets.byId(musicBgPresetId ?: presetId)

@@ -43,6 +43,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.CheckCircle
@@ -84,6 +85,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -141,6 +143,8 @@ fun MusicScreen(
     library: MusicLibraryUiState,
     playerState: MusicPlayerState,
     musicController: MusicController,
+    telegramBotConfigured: Boolean = false,
+    onUploadTrackToTelegram: ((AudioTrackEntity, (Result<String>) -> Unit) -> Unit)? = null,
     onRefreshScan: () -> Unit,
     onAddSafFolder: (Uri) -> Unit,
     onPermissionResult: () -> Unit,
@@ -170,6 +174,16 @@ fun MusicScreen(
     var trackForPlaylistPicker by remember { mutableStateOf<AudioTrackEntity?>(null) }
     var showMultiAddSheet by remember { mutableStateOf(false) }
     var multiAddSearchQuery by remember { mutableStateOf("") }
+    val uploadingTrackUris = remember { mutableStateMapOf<String, Boolean>() }
+
+    val triggerTelegramUpload: (AudioTrackEntity) -> Unit = { track ->
+        if (uploadingTrackUris[track.uri] != true && onUploadTrackToTelegram != null) {
+            uploadingTrackUris[track.uri] = true
+            onUploadTrackToTelegram(track) { _ ->
+                uploadingTrackUris.remove(track.uri)
+            }
+        }
+    }
 
     BackHandler(enabled = onClose != null) {
         onClose?.invoke()
@@ -308,13 +322,25 @@ fun MusicScreen(
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
-                .widthIn(max = 560.dp)
+                .widthIn(max = 1280.dp)
                 .padding(horizontal = 20.dp, vertical = 10.dp)
         ) {
+            val isWideSplit = maxWidth >= 820.dp
             val compactArtSize = (maxHeight * 0.28f).coerceIn(156.dp, 240.dp)
+            val currentTrackEntity = remember(library.tracks, playerState.currentUri) {
+                library.tracks.find { it.uri == playerState.currentUri }
+            }
 
-            Column(
+            Row(
                 modifier = Modifier.fillMaxSize(),
+                horizontalArrangement = Arrangement.spacedBy(20.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxSize()
+                    .widthIn(max = 560.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.SpaceBetween
             ) {
@@ -354,7 +380,7 @@ fun MusicScreen(
                             shape = RoundedCornerShape(999.dp),
                             color = tokens.cardSurface.copy(alpha = 0.72f),
                             border = BorderStroke(1.dp, tokens.cardBorder),
-                            modifier = Modifier.clickable { showLibrarySheet = true }
+                            modifier = Modifier.clickable { if (!isWideSplit) showLibrarySheet = true }
                         ) {
                             Row(
                                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
@@ -377,18 +403,22 @@ fun MusicScreen(
                             }
                         }
 
-                        IconButton(
-                            onClick = { showLibrarySheet = true },
-                            modifier = Modifier
-                                .size(48.dp)
-                                .testTag("music_library_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.LibraryMusic,
-                                contentDescription = "Медиатека и плейлисты",
-                                tint = tokens.accent,
-                                modifier = Modifier.size(24.dp)
-                            )
+                        if (!isWideSplit) {
+                            IconButton(
+                                onClick = { showLibrarySheet = true },
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .testTag("music_library_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.LibraryMusic,
+                                    contentDescription = "Медиатека и плейлисты",
+                                    tint = tokens.accent,
+                                    modifier = Modifier.size(24.dp)
+                                )
+                            }
+                        } else {
+                            Spacer(modifier = Modifier.size(48.dp))
                         }
                     }
                 }
@@ -411,7 +441,7 @@ fun MusicScreen(
                                 intensity = tokens.atmosphere.musicGradientIntensity,
                                 sharpness = tokens.atmosphere.musicGradientSharpness,
                                 reactivity = tokens.atmosphere.musicAudioReactivity,
-                                amoled = tokens.atmosphere.musicAmoledBlack || tokens.atmosphere.amoledBlackEnabled,
+                                amoled = tokens.atmosphere.musicAmoledBlack,
                                 isPlaying = playerState.isPlaying,
                                 level = audioLevel,
                                 bass = audioBass,
@@ -581,33 +611,248 @@ fun MusicScreen(
                                 trackHeight = 5.dp,
                                 modifier = Modifier.weight(1f)
                             )
-                            Surface(
-                                shape = RoundedCornerShape(12.dp),
-                                color = tokens.accent.copy(alpha = 0.14f),
-                                border = BorderStroke(1.dp, tokens.accent.copy(alpha = 0.35f)),
-                                modifier = Modifier.clickable { showLibrarySheet = true }
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            if (telegramBotConfigured && currentTrackEntity != null && onUploadTrackToTelegram != null) {
+                                val isSendingCurrent = uploadingTrackUris[currentTrackEntity.uri] == true
+                                IconButton(
+                                    onClick = { triggerTelegramUpload(currentTrackEntity) },
+                                    enabled = !isSendingCurrent,
+                                    modifier = Modifier
+                                        .size(38.dp)
+                                        .testTag("music_dock_upload_telegram_button")
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.QueueMusic,
-                                        contentDescription = "Треки",
-                                        tint = tokens.accent,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                    Text(
-                                        text = "${library.tracks.size}",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = tokens.accent
-                                    )
+                                    if (isSendingCurrent) {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier.size(18.dp),
+                                            strokeWidth = 2.dp,
+                                            color = tokens.accent
+                                        )
+                                    } else {
+                                        Icon(
+                                            imageVector = Icons.AutoMirrored.Rounded.Send,
+                                            contentDescription = "Отправить трек в Telegram-канал",
+                                            tint = tokens.accent,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                }
+                            }
+                            if (!isWideSplit) {
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = tokens.accent.copy(alpha = 0.14f),
+                                    border = BorderStroke(1.dp, tokens.accent.copy(alpha = 0.35f)),
+                                    modifier = Modifier.clickable { showLibrarySheet = true }
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.QueueMusic,
+                                            contentDescription = "Треки",
+                                            tint = tokens.accent,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Text(
+                                            text = "${library.tracks.size}",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = tokens.accent
+                                        )
+                                    }
                                 }
                             }
                         }
                     }
                 }
+            }
+
+            if (isWideSplit) {
+                GlassCard(
+                    elevated = true,
+                    cornerRadius = 26.dp,
+                    contentPadding = PaddingValues(14.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxSize()
+                        .testTag("music_dex_inline_library")
+                ) {
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(bottom = 16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        item(key = "dex_lib_top") {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text("Медиатека", style = MaterialTheme.typography.titleLarge, color = tokens.textPrimary)
+                                    Text(
+                                        text = "${library.tracks.size} треков · плейлисты и отправка в Telegram",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = tokens.textSecondary
+                                    )
+                                }
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    IconButton(onClick = { safFolderLauncher.launch(null) }, modifier = Modifier.size(42.dp)) {
+                                        Icon(Icons.Rounded.FolderOpen, contentDescription = "Выбрать папку SAF", tint = tokens.accent)
+                                    }
+                                    IconButton(onClick = onRefreshScan, modifier = Modifier.size(42.dp)) {
+                                        if (library.isScanning) {
+                                            CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = tokens.accent)
+                                        } else {
+                                            Icon(Icons.Rounded.Refresh, contentDescription = "Сканировать", tint = tokens.textPrimary)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        item(key = "dex_lib_chips") {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                LazyRow(
+                                    modifier = Modifier.weight(1f),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    item(key = "dex_chip_all") {
+                                        GlassChip(
+                                            label = "Все (${library.tracks.size})",
+                                            selected = filterMode == LibraryFilterMode.ALL,
+                                            onClick = {
+                                                filterMode = LibraryFilterMode.ALL
+                                                selectedPlaylistId = null
+                                            }
+                                        )
+                                    }
+                                    items(library.playlists, key = { "dex_pl_${it.id}" }) { pl ->
+                                        GlassChip(
+                                            label = pl.name,
+                                            selected = filterMode == LibraryFilterMode.PLAYLIST && selectedPlaylistId == pl.id,
+                                            onClick = {
+                                                filterMode = LibraryFilterMode.PLAYLIST
+                                                selectedPlaylistId = pl.id
+                                            }
+                                        )
+                                    }
+                                    item(key = "dex_chip_hidden") {
+                                        GlassChip(
+                                            label = "Скрытые (${library.hiddenTracks.size})",
+                                            selected = filterMode == LibraryFilterMode.HIDDEN,
+                                            onClick = {
+                                                filterMode = LibraryFilterMode.HIDDEN
+                                                selectedPlaylistId = null
+                                            }
+                                        )
+                                    }
+                                }
+                                Spacer(modifier = Modifier.width(8.dp))
+                                GlassChip(
+                                    label = "+ Плейлист",
+                                    selected = false,
+                                    onClick = { showCreatePlaylistDialog = true }
+                                )
+                            }
+                        }
+
+                        item(key = "dex_music_search") {
+                            OutlinedTextField(
+                                value = searchQuery,
+                                onValueChange = { searchQuery = it },
+                                label = { Text("Поиск по названию или исполнителю") },
+                                leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+
+                        val dexTracks = when (filterMode) {
+                            LibraryFilterMode.HIDDEN -> library.hiddenTracks
+                            LibraryFilterMode.PLAYLIST -> activePlaylistEntries.mapNotNull { trackLookup[it.trackUri] }
+                            LibraryFilterMode.ALL -> filteredTracks
+                        }
+
+                        itemsIndexed(dexTracks, key = { _, t -> "dex_tr_${filterMode}_${t.uri}" }) { idx, track ->
+                            val isUploading = uploadingTrackUris[track.uri] == true
+                            GlassCard(
+                                onClick = {
+                                    when (filterMode) {
+                                        LibraryFilterMode.HIDDEN -> onUnhideTrack(track.uri)
+                                        LibraryFilterMode.PLAYLIST -> activePlaylist?.let { onPlayPlaylist(it.id, track.uri) }
+                                        LibraryFilterMode.ALL -> {
+                                            val realIdx = library.tracks.indexOfFirst { it.uri == track.uri }.coerceAtLeast(0)
+                                            onPlayAll(realIdx)
+                                        }
+                                    }
+                                },
+                                contentPadding = PaddingValues(10.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    TrackArtworkThumb(artPath = track.artCachePath, sizeDp = 40)
+                                    Spacer(modifier = Modifier.width(10.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = track.title,
+                                            style = MaterialTheme.typography.titleMedium,
+                                            color = if (playerState.currentUri == track.uri) tokens.accent else tokens.textPrimary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = "${track.artist} · ${formatShortTime(track.durationMs)}",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = tokens.textSecondary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    if (telegramBotConfigured && onUploadTrackToTelegram != null) {
+                                        IconButton(
+                                            onClick = { triggerTelegramUpload(track) },
+                                            enabled = !isUploading,
+                                            modifier = Modifier.size(38.dp)
+                                        ) {
+                                            if (isUploading) {
+                                                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = tokens.accent)
+                                            } else {
+                                                Icon(
+                                                    imageVector = Icons.AutoMirrored.Rounded.Send,
+                                                    contentDescription = "Загрузить в Telegram",
+                                                    tint = tokens.accent
+                                                )
+                                            }
+                                        }
+                                    }
+                                    if (filterMode == LibraryFilterMode.HIDDEN) {
+                                        IconButton(onClick = { onUnhideTrack(track.uri) }, modifier = Modifier.size(38.dp)) {
+                                            Icon(Icons.Rounded.Visibility, contentDescription = "Вернуть", tint = tokens.accent)
+                                        }
+                                    } else {
+                                        if (library.playlists.isNotEmpty()) {
+                                            IconButton(onClick = { trackForPlaylistPicker = track }, modifier = Modifier.size(38.dp)) {
+                                                Icon(Icons.Rounded.PlaylistAdd, contentDescription = "В плейлист", tint = tokens.textSecondary)
+                                            }
+                                        }
+                                        IconButton(onClick = { onHideTrack(track.uri) }, modifier = Modifier.size(38.dp)) {
+                                            Icon(Icons.Rounded.VisibilityOff, contentDescription = "Скрыть", tint = tokens.textMuted)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
             }
         }
     }
@@ -887,6 +1132,24 @@ fun MusicScreen(
                                                         overflow = TextOverflow.Ellipsis
                                                     )
                                                 }
+                                                 if (telegramBotConfigured && onUploadTrackToTelegram != null) {
+                                                    val isUploadingPl = uploadingTrackUris[track.uri] == true
+                                                    IconButton(
+                                                        onClick = { triggerTelegramUpload(track) },
+                                                        enabled = !isUploadingPl,
+                                                        modifier = Modifier.size(36.dp)
+                                                    ) {
+                                                        if (isUploadingPl) {
+                                                            CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = tokens.accent)
+                                                        } else {
+                                                            Icon(
+                                                                imageVector = Icons.AutoMirrored.Rounded.Send,
+                                                                contentDescription = "Загрузить в Telegram",
+                                                                tint = tokens.accent
+                                                            )
+                                                        }
+                                                    }
+                                                }
                                                 if (index > 0) {
                                                     IconButton(onClick = { onMovePlaylistTrack(activePlaylist.id, index, index - 1) }, modifier = Modifier.size(36.dp)) {
                                                         Icon(Icons.Rounded.ArrowUpward, contentDescription = "Вверх", tint = tokens.textSecondary)
@@ -933,6 +1196,7 @@ fun MusicScreen(
                         } else {
                             itemsIndexed(filteredTracks, key = { _, t -> t.uri }) { _, track ->
                                 val realIndex = library.tracks.indexOfFirst { it.uri == track.uri }.coerceAtLeast(0)
+                                val isUploadingRow = uploadingTrackUris[track.uri] == true
                                 GlassCard(
                                     onClick = {
                                         onPlayAll(realIndex)
@@ -962,6 +1226,25 @@ fun MusicScreen(
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis
                                             )
+                                        }
+                                        if (telegramBotConfigured && onUploadTrackToTelegram != null) {
+                                            IconButton(
+                                                onClick = { triggerTelegramUpload(track) },
+                                                enabled = !isUploadingRow,
+                                                modifier = Modifier
+                                                    .size(40.dp)
+                                                    .testTag("music_track_upload_telegram_button")
+                                            ) {
+                                                if (isUploadingRow) {
+                                                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = tokens.accent)
+                                                } else {
+                                                    Icon(
+                                                        imageVector = Icons.AutoMirrored.Rounded.Send,
+                                                        contentDescription = "Загрузить в Telegram",
+                                                        tint = tokens.accent
+                                                    )
+                                                }
+                                            }
                                         }
                                         if (library.playlists.isNotEmpty()) {
                                             IconButton(

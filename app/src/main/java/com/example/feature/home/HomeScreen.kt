@@ -18,6 +18,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -33,6 +34,7 @@ import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Place
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
@@ -54,7 +56,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
@@ -69,14 +70,17 @@ import com.example.core.designsystem.MonoTabularFontFamily
 import com.example.core.model.FocusSettings
 import com.example.core.model.UserProfile
 import com.example.data.local.FinanceTransactionEntity
+import com.example.data.local.IdeaEntity
 import com.example.data.local.ProjectEntity
 import com.example.data.local.ReminderEntity
 import com.example.data.repository.DailyThoughtsProvider
 import com.example.data.repository.FocusProgressStats
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
+import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
@@ -95,6 +99,7 @@ fun HomeScreen(
     projects: List<ProjectEntity>,
     reminders: List<ReminderEntity>,
     transactions: List<FinanceTransactionEntity>,
+    ideas: List<IdeaEntity> = emptyList(),
     hideBalance: Boolean,
     hasAiApiKey: Boolean,
     telegramBotConfigured: Boolean,
@@ -139,6 +144,13 @@ fun HomeScreen(
             .take(3)
     }
 
+    val latestEvent = remember(ideas) {
+        ideas.maxWithOrNull(
+            compareBy<IdeaEntity> { maxOf(it.updatedAtMillis, it.createdAtMillis) }
+                .thenBy { it.eventEpochDay ?: Long.MIN_VALUE }
+        )
+    }
+
     var showMindTelegramDialog by remember { mutableStateOf(false) }
     val completingReminderIds = remember { mutableStateListOf<Long>() }
     val activeRemindersSorted = remember(reminders) {
@@ -173,69 +185,94 @@ fun HomeScreen(
         )
     }
 
-    LazyColumn(
-        modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
-    ) {
-        // 1. Greeting & Large Date/Weekday
-        item(key = "greeting") {
-            val weekday = remember(today) {
-                today.format(DateTimeFormatter.ofPattern("EEEE", Locale("ru")))
-                    .replaceFirstChar { it.uppercase() }
-            }
-            val dateNum = remember(today) {
-                today.format(DateTimeFormatter.ofPattern("d MMMM", Locale("ru")))
-            }
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
+    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
+        val wideLayout = isWideScreen || maxWidth >= 780.dp
+
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            // 1. Greeting & Large Date/Weekday
+            item(key = "greeting") {
+                val weekday = remember(today) {
+                    today.format(DateTimeFormatter.ofPattern("EEEE", Locale("ru")))
+                        .replaceFirstChar { it.uppercase() }
+                }
+                val dateNum = remember(today) {
+                    today.format(DateTimeFormatter.ofPattern("d MMMM", Locale("ru")))
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(
+                        modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Surface(
-                            shape = RoundedCornerShape(999.dp),
-                            color = tokens.accent.copy(alpha = 0.16f),
-                            border = BorderStroke(1.dp, tokens.accent.copy(alpha = 0.45f))
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
+                            Surface(
+                                shape = RoundedCornerShape(999.dp),
+                                color = tokens.accent.copy(alpha = 0.16f),
+                                border = BorderStroke(1.dp, tokens.accent.copy(alpha = 0.45f))
+                            ) {
+                                Text(
+                                    text = weekday,
+                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                                    color = tokens.accent,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+                                )
+                            }
                             Text(
-                                text = weekday,
-                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                                color = tokens.accent,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+                                text = dateNum,
+                                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
+                                color = tokens.textSecondary
                             )
                         }
-                        Text(
-                            text = dateNum,
-                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
-                            color = tokens.textSecondary
+                    }
+
+                    Text(
+                        text = "$greeting, ${profile.name.ifBlank { "Вова" }}",
+                        style = MaterialTheme.typography.displayMedium.copy(fontWeight = FontWeight.Bold),
+                        color = tokens.textPrimary
+                    )
+                }
+            }
+
+            // 2. Focus Hero Card + Mind Telegram button (+ Daily Thought on wide DeX)
+            item(key = "hero_focus") {
+                if (wideLayout) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(16.dp)
+                    ) {
+                        Column(
+                            modifier = Modifier.weight(1.3f),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            FocusHeroCard(
+                                todayMinutes = todayMinutes,
+                                goalMinutes = goalMinutes,
+                                goalProgress = goalProgress,
+                                onEnterFocus = onEnterFocus,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            MindTelegramButton(
+                                channel = telegramChannelDisplay.ifBlank { profile.telegramChannel },
+                                botConfigured = telegramBotConfigured,
+                                onClick = { showMindTelegramDialog = true },
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                        DailyThoughtCard(
+                            thought = dailyThought,
+                            dateLine = dateLine,
+                            modifier = Modifier.weight(1f)
                         )
                     }
-                }
-
-                Text(
-                    text = "$greeting, ${profile.name.ifBlank { "Вова" }}",
-                    style = MaterialTheme.typography.displayMedium.copy(fontWeight = FontWeight.Bold),
-                    color = tokens.textPrimary
-                )
-            }
-        }
-
-        // 2. Focus Hero Card + Mind Telegram button directly underneath
-        item(key = "hero_focus") {
-            if (isWideScreen) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(16.dp)
-                ) {
-                    Column(
-                        modifier = Modifier.weight(1.3f),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         FocusHeroCard(
                             todayMinutes = todayMinutes,
                             goalMinutes = goalMinutes,
@@ -250,329 +287,200 @@ fun HomeScreen(
                             modifier = Modifier.fillMaxWidth()
                         )
                     }
-                    DailyThoughtCard(
-                        thought = dailyThought,
-                        dateLine = dateLine,
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-            } else {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    FocusHeroCard(
-                        todayMinutes = todayMinutes,
-                        goalMinutes = goalMinutes,
-                        goalProgress = goalProgress,
-                        onEnterFocus = onEnterFocus,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    MindTelegramButton(
-                        channel = telegramChannelDisplay.ifBlank { profile.telegramChannel },
-                        botConfigured = telegramBotConfigured,
-                        onClick = { showMindTelegramDialog = true },
-                        modifier = Modifier.fillMaxWidth()
-                    )
                 }
             }
-        }
 
-        // 3. Finance Balance Card -> navigates directly to standalone Финансы
-        item(key = "home_finances") {
-            GlassCard(
-                onClick = { onNavigate("finance") },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("home_finance_card")
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
+            // 3. Finance Balance & Last Event Card (photo-free)
+            item(key = "home_finance_and_last_event") {
+                if (wideLayout) {
                     Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                        verticalAlignment = Alignment.Top
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(44.dp)
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(tokens.accent.copy(alpha = 0.16f)),
-                            contentAlignment = Alignment.Center
+                        HomeFinanceCard(
+                            rubBalance = rubBalance,
+                            usdBalance = usdBalance,
+                            hideBalance = hideBalance,
+                            onOpenFinance = { onNavigate("finance") },
+                            onToggleHideBalance = onToggleHideBalance,
+                            modifier = Modifier.weight(1f)
+                        )
+                        LastEventCompactCard(
+                            event = latestEvent,
+                            onOpenTimeline = { onNavigate("ideas") },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                        HomeFinanceCard(
+                            rubBalance = rubBalance,
+                            usdBalance = usdBalance,
+                            hideBalance = hideBalance,
+                            onOpenFinance = { onNavigate("finance") },
+                            onToggleHideBalance = onToggleHideBalance,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        LastEventCompactCard(
+                            event = latestEvent,
+                            onOpenTimeline = { onNavigate("ideas") },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                }
+            }
+
+            // 4. Reminders & Upcoming Deadlines (2 columns on wide DeX when both present)
+            val hasRemindersCard = visiblePendingReminders.isNotEmpty() || completingReminderIds.isNotEmpty()
+            val hasDeadlinesCard = upcomingDeadlines.isNotEmpty()
+            if (hasRemindersCard || hasDeadlinesCard) {
+                item(key = "home_reminders_and_deadlines") {
+                    if (wideLayout && hasRemindersCard && hasDeadlinesCard) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(14.dp),
+                            verticalAlignment = Alignment.Top
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.AccountBalanceWallet,
-                                contentDescription = null,
-                                tint = tokens.accent,
-                                modifier = Modifier.size(22.dp)
+                            HomeRemindersCard(
+                                visiblePendingReminders = visiblePendingReminders,
+                                activeRemindersCount = activeRemindersSorted.size,
+                                completingReminderIds = completingReminderIds,
+                                todayEpoch = todayEpoch,
+                                onNavigateReminders = { onNavigate("reminders") },
+                                onToggleReminderDone = onToggleReminderDone,
+                                modifier = Modifier.weight(1.2f)
+                            )
+                            HomeDeadlinesCard(
+                                upcomingDeadlines = upcomingDeadlines,
+                                daysRemainingText = daysRemainingText,
+                                onNavigateProjects = { onNavigate("projects") },
+                                modifier = Modifier.weight(1f)
                             )
                         }
-                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text(
-                                text = "Финансы",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = tokens.textSecondary
-                            )
-                            Text(
-                                text = if (hideBalance) "•••• ₽" else "${"%.0f".format(rubBalance)} ₽",
-                                style = MaterialTheme.typography.titleLarge.copy(
-                                    fontFamily = MonoTabularFontFamily,
-                                    fontWeight = FontWeight.Bold,
-                                    fontFeatureSettings = "tnum"
-                                ),
-                                color = tokens.textPrimary
-                            )
-                            if (usdBalance != 0.0) {
-                                Text(
-                                    text = if (hideBalance) "•••• $" else "${"%.0f".format(usdBalance)} $",
-                                    style = MaterialTheme.typography.labelMedium.copy(
-                                        fontFamily = MonoTabularFontFamily,
-                                        fontFeatureSettings = "tnum"
-                                    ),
-                                    color = tokens.accent
+                    } else {
+                        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                            if (hasRemindersCard) {
+                                HomeRemindersCard(
+                                    visiblePendingReminders = visiblePendingReminders,
+                                    activeRemindersCount = activeRemindersSorted.size,
+                                    completingReminderIds = completingReminderIds,
+                                    todayEpoch = todayEpoch,
+                                    onNavigateReminders = { onNavigate("reminders") },
+                                    onToggleReminderDone = onToggleReminderDone,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+                            if (hasDeadlinesCard) {
+                                HomeDeadlinesCard(
+                                    upcomingDeadlines = upcomingDeadlines,
+                                    daysRemainingText = daysRemainingText,
+                                    onNavigateProjects = { onNavigate("projects") },
+                                    modifier = Modifier.fillMaxWidth()
                                 )
                             }
                         }
                     }
-
-                    IconButton(
-                        onClick = onToggleHideBalance,
-                        modifier = Modifier
-                            .size(48.dp)
-                            .testTag("home_balance_visibility_button")
-                    ) {
-                        Icon(
-                            imageVector = if (hideBalance) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
-                            contentDescription = if (hideBalance) "Показать баланс" else "Скрыть баланс",
-                            tint = tokens.textSecondary
-                        )
-                    }
                 }
             }
-        }
 
-        // 4. Reminders card (shown ONLY when active reminders exist; no quick-task input on Home)
-        if (visiblePendingReminders.isNotEmpty() || completingReminderIds.isNotEmpty()) {
-            item(key = "home_reminders") {
-                GlassCard(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .animateContentSize(
-                            animationSpec = spring(
-                                dampingRatio = Spring.DampingRatioNoBouncy,
-                                stiffness = Spring.StiffnessMediumLow
-                            )
-                        )
-                ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            // 5. AI Assistant Quick Entry Card (shown ONLY when API key is configured)
+            if (hasAiApiKey) {
+                item(key = "home_ai_assistant") {
+                    GlassCard(
+                        onClick = { onNavigate("assistant") },
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("home_ai_assistant_card")
+                    ) {
                         Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable { onNavigate("reminders") },
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            Box(
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(tokens.accent.copy(alpha = 0.16f)),
+                                contentAlignment = Alignment.Center
                             ) {
                                 Icon(
-                                    imageVector = McIcons.Reminders,
-                                    contentDescription = null,
+                                    imageVector = McIcons.Assistant,
+                                    contentDescription = "ИИ-помощник",
                                     tint = tokens.accent,
-                                    modifier = Modifier.size(18.dp)
+                                    modifier = Modifier.size(20.dp)
                                 )
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "Напоминания",
+                                    text = "ИИ-помощник",
                                     style = MaterialTheme.typography.titleMedium,
                                     color = tokens.textPrimary
                                 )
-                            }
-                            Text(
-                                text = "${activeRemindersSorted.size} активн.",
-                                style = MaterialTheme.typography.labelSmall.copy(fontFamily = MonoTabularFontFamily),
-                                color = tokens.accent
-                            )
-                        }
-
-                        visiblePendingReminders.forEach { reminder ->
-                            val isAnimatingComplete = reminder.id in completingReminderIds
-                            val checked = reminder.isDone || isAnimatingComplete
-
-                            AnimatedVisibility(
-                                visible = !reminder.isDone || isAnimatingComplete,
-                                enter = fadeIn(tween(220)),
-                                exit = fadeOut(tween(220)) +
-                                    slideOutHorizontally(tween(260)) { it / 2 } +
-                                    shrinkVertically(tween(240))
-                            ) {
-                                AnimatedReminderHomeRow(
-                                    reminder = reminder,
-                                    todayEpoch = todayEpoch,
-                                    checked = checked,
-                                    onComplete = {
-                                        if (!checked) {
-                                            completingReminderIds.add(reminder.id)
-                                            scope.launch {
-                                                delay(380L)
-                                                onToggleReminderDone(reminder)
-                                                delay(60L)
-                                                completingReminderIds.remove(reminder.id)
-                                            }
-                                        }
-                                    }
+                                Text(
+                                    text = "Анализ целей, баланса, фокуса и плана действий",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = tokens.textSecondary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }
-
-                        if (activeRemindersSorted.size > 4) {
-                            Text(
-                                text = "Показать все (${activeRemindersSorted.size})",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = tokens.accent,
-                                modifier = Modifier
-                                    .clickable { onNavigate("reminders") }
-                                    .padding(top = 2.dp)
-                            )
-                        }
                     }
                 }
             }
-        }
 
-        // 5. AI Assistant Quick Entry Card (shown ONLY when API key is configured)
-        if (hasAiApiKey) {
-            item(key = "home_ai_assistant") {
-                GlassCard(
-                    onClick = { onNavigate("assistant") },
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("home_ai_assistant_card")
+            // 6. Compact Quick Navigation (Projects & Progress)
+            item(key = "quick_hub_grid") {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Box(
+                    quickTiles.forEach { tile ->
+                        GlassCard(
+                            onClick = { onNavigate(tile.route) },
+                            contentPadding = PaddingValues(14.dp),
                             modifier = Modifier
-                                .size(40.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(tokens.accent.copy(alpha = 0.16f)),
-                            contentAlignment = Alignment.Center
+                                .weight(1f)
+                                .testTag("quick_card_${tile.route}")
                         ) {
-                            Icon(
-                                imageVector = McIcons.Assistant,
-                                contentDescription = "ИИ-помощник",
-                                tint = tokens.accent,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "ИИ-помощник",
-                                style = MaterialTheme.typography.titleMedium,
-                                color = tokens.textPrimary
-                            )
-                            Text(
-                                text = "Анализ целей, баланса, фокуса и плана действий",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = tokens.textSecondary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        // 6. Compact Quick Navigation (Projects & Progress)
-        item(key = "quick_hub_grid") {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                quickTiles.forEach { tile ->
-                    GlassCard(
-                        onClick = { onNavigate(tile.route) },
-                        contentPadding = PaddingValues(14.dp),
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("quick_card_${tile.route}")
-                    ) {
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Icon(
-                                imageVector = tile.icon,
-                                contentDescription = tile.title,
-                                tint = tokens.accent,
-                                modifier = Modifier.size(22.dp)
-                            )
-                            Text(
-                                text = tile.title,
-                                style = MaterialTheme.typography.titleMedium,
-                                color = tokens.textPrimary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = tile.liveStatus,
-                                style = MaterialTheme.typography.labelMedium,
-                                color = tokens.textSecondary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        if (upcomingDeadlines.isNotEmpty()) {
-            item(key = "upcoming_deadlines") {
-                GlassCard(
-                    onClick = { onNavigate("projects") },
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(
-                            text = "Ближайшие сроки проектов",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = tokens.textPrimary
-                        )
-                        upcomingDeadlines.forEach { proj ->
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Icon(
+                                    imageVector = tile.icon,
+                                    contentDescription = tile.title,
+                                    tint = tokens.accent,
+                                    modifier = Modifier.size(22.dp)
+                                )
                                 Text(
-                                    text = proj.title,
-                                    style = MaterialTheme.typography.bodyMedium,
+                                    text = tile.title,
+                                    style = MaterialTheme.typography.titleMedium,
                                     color = tokens.textPrimary,
-                                    modifier = Modifier.weight(1f),
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
-                                    text = daysRemainingText(proj.targetEpochDay),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = tokens.accent
+                                    text = tile.liveStatus,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = tokens.textSecondary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }
                     }
                 }
             }
-        }
 
-        if (!isWideScreen) {
-            item(key = "daily_thought") {
-                DailyThoughtCard(
-                    thought = dailyThought,
-                    dateLine = dateLine,
-                    modifier = Modifier.fillMaxWidth()
-                )
+            if (!wideLayout) {
+                item(key = "daily_thought") {
+                    DailyThoughtCard(
+                        thought = dailyThought,
+                        dateLine = dateLine,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
             }
         }
     }
@@ -585,6 +493,377 @@ fun HomeScreen(
             onOpenSettings = { onNavigate("profile") },
             onPublish = onPublishMindTelegram
         )
+    }
+}
+
+@Composable
+private fun HomeFinanceCard(
+    rubBalance: Double,
+    usdBalance: Double,
+    hideBalance: Boolean,
+    onOpenFinance: () -> Unit,
+    onToggleHideBalance: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val tokens = LocalMcTheme.current
+    GlassCard(
+        onClick = onOpenFinance,
+        modifier = modifier.testTag("home_finance_card")
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier.weight(1f)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(tokens.accent.copy(alpha = 0.16f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.AccountBalanceWallet,
+                        contentDescription = null,
+                        tint = tokens.accent,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = "Финансы",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = tokens.textSecondary
+                    )
+                    Text(
+                        text = if (hideBalance) "•••• ₽" else "${"%.0f".format(rubBalance)} ₽",
+                        style = MaterialTheme.typography.titleLarge.copy(
+                            fontFamily = MonoTabularFontFamily,
+                            fontWeight = FontWeight.Bold,
+                            fontFeatureSettings = "tnum"
+                        ),
+                        color = tokens.textPrimary
+                    )
+                    if (usdBalance != 0.0) {
+                        Text(
+                            text = if (hideBalance) "•••• $" else "${"%.0f".format(usdBalance)} $",
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontFamily = MonoTabularFontFamily,
+                                fontFeatureSettings = "tnum"
+                            ),
+                            color = tokens.accent
+                        )
+                    }
+                }
+            }
+
+            IconButton(
+                onClick = onToggleHideBalance,
+                modifier = Modifier
+                    .size(48.dp)
+                    .testTag("home_balance_visibility_button")
+            ) {
+                Icon(
+                    imageVector = if (hideBalance) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                    contentDescription = if (hideBalance) "Показать баланс" else "Скрыть баланс",
+                    tint = tokens.textSecondary
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun LastEventCompactCard(
+    event: IdeaEntity?,
+    onOpenTimeline: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val tokens = LocalMcTheme.current
+    val dateFormatter = remember { DateTimeFormatter.ofPattern("d MMM yyyy", Locale("ru")) }
+
+    GlassCard(
+        onClick = onOpenTimeline,
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+        modifier = modifier.testTag("home_last_event_card")
+    ) {
+        if (event == null) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(tokens.accent.copy(alpha = 0.14f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = McIcons.Idea,
+                        contentDescription = "Последнее событие",
+                        tint = tokens.accent,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = "Последнее событие",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = tokens.accent
+                    )
+                    Text(
+                        text = "Записей пока нет — добавьте событие в My Timeline",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = tokens.textSecondary,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        } else {
+            val eventDateText = remember(event.eventEpochDay, event.createdAtMillis) {
+                val date = if (event.eventEpochDay != null) {
+                    LocalDate.ofEpochDay(event.eventEpochDay)
+                } else {
+                    Instant.ofEpochMilli(event.createdAtMillis)
+                        .atZone(ZoneId.systemDefault())
+                        .toLocalDate()
+                }
+                date.format(dateFormatter)
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(
+                            imageVector = McIcons.Idea,
+                            contentDescription = "Последнее событие",
+                            tint = tokens.accent,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            text = "Последнее событие",
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = tokens.accent
+                        )
+                    }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = tokens.accent.copy(alpha = 0.14f),
+                            border = BorderStroke(1.dp, tokens.accent.copy(alpha = 0.35f))
+                        ) {
+                            Text(
+                                text = event.category.ifBlank { "Событие" },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = tokens.accent,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                            )
+                        }
+                        Text(
+                            text = eventDateText,
+                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = MonoTabularFontFamily),
+                            color = tokens.textMuted
+                        )
+                    }
+                }
+
+                Text(
+                    text = event.title,
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                    color = tokens.textPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+
+                if (event.location.isNotBlank()) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Place,
+                            contentDescription = "Место",
+                            tint = tokens.textMuted,
+                            modifier = Modifier.size(13.dp)
+                        )
+                        Text(
+                            text = event.location,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = tokens.textSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+
+                if (event.body.isNotBlank()) {
+                    Text(
+                        text = event.body,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = tokens.textSecondary,
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HomeRemindersCard(
+    visiblePendingReminders: List<ReminderEntity>,
+    activeRemindersCount: Int,
+    completingReminderIds: MutableList<Long>,
+    todayEpoch: Long,
+    onNavigateReminders: () -> Unit,
+    onToggleReminderDone: (ReminderEntity) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val tokens = LocalMcTheme.current
+    val scope = rememberCoroutineScope()
+    GlassCard(
+        modifier = modifier.animateContentSize(
+            animationSpec = spring(
+                dampingRatio = Spring.DampingRatioNoBouncy,
+                stiffness = Spring.StiffnessMediumLow
+            )
+        )
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(onClick = onNavigateReminders),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = McIcons.Reminders,
+                        contentDescription = null,
+                        tint = tokens.accent,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        text = "Напоминания",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = tokens.textPrimary
+                    )
+                }
+                Text(
+                    text = "$activeRemindersCount активн.",
+                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = MonoTabularFontFamily),
+                    color = tokens.accent
+                )
+            }
+
+            visiblePendingReminders.forEach { reminder ->
+                val isAnimatingComplete = reminder.id in completingReminderIds
+                val checked = reminder.isDone || isAnimatingComplete
+
+                AnimatedVisibility(
+                    visible = !reminder.isDone || isAnimatingComplete,
+                    enter = fadeIn(tween(220)),
+                    exit = fadeOut(tween(220)) +
+                        slideOutHorizontally(tween(260)) { it / 2 } +
+                        shrinkVertically(tween(240))
+                ) {
+                    AnimatedReminderHomeRow(
+                        reminder = reminder,
+                        todayEpoch = todayEpoch,
+                        checked = checked,
+                        onComplete = {
+                            if (!checked) {
+                                completingReminderIds.add(reminder.id)
+                                scope.launch {
+                                    delay(380L)
+                                    onToggleReminderDone(reminder)
+                                    delay(60L)
+                                    completingReminderIds.remove(reminder.id)
+                                }
+                            }
+                        }
+                    )
+                }
+            }
+
+            if (activeRemindersCount > 4) {
+                Text(
+                    text = "Показать все ($activeRemindersCount)",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = tokens.accent,
+                    modifier = Modifier
+                        .clickable(onClick = onNavigateReminders)
+                        .padding(top = 2.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun HomeDeadlinesCard(
+    upcomingDeadlines: List<ProjectEntity>,
+    daysRemainingText: (Long?) -> String,
+    onNavigateProjects: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val tokens = LocalMcTheme.current
+    GlassCard(
+        onClick = onNavigateProjects,
+        modifier = modifier
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                text = "Ближайшие сроки проектов",
+                style = MaterialTheme.typography.titleMedium,
+                color = tokens.textPrimary
+            )
+            upcomingDeadlines.forEach { proj ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = proj.title,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = tokens.textPrimary,
+                        modifier = Modifier.weight(1f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = daysRemainingText(proj.targetEpochDay),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = tokens.accent
+                    )
+                }
+            }
+        }
     }
 }
 
