@@ -3,7 +3,6 @@
     xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.INTERNET" />
-    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
     <uses-permission
         android:name="android.permission.READ_EXTERNAL_STORAGE"
@@ -94,12 +93,12 @@
         </receiver>
 
         <!-- 9 Glance AppWidgets -->
-        <receiver android:name=".widgets.FocusWidgetReceiver" android:exported="true" android:label="MC · Фокус">
+        <receiver android:name=".widgets.FocusWidgetReceiver" android:exported="true" android:label="MC · Focus">
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_focus_info" />
         </receiver>
 
-        <receiver android:name=".widgets.QuickIdeaWidgetReceiver" android:exported="true" android:label="MC · Хронология">
+        <receiver android:name=".widgets.QuickIdeaWidgetReceiver" android:exported="true" android:label="MC · My Timeline">
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_idea_info" />
         </receiver>
@@ -129,7 +128,7 @@
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_expense_info" />
         </receiver>
 
-        <receiver android:name=".widgets.DailyThoughtWidgetReceiver" android:exported="true" android:label="MC · Мысль дня">
+        <receiver android:name=".widgets.DailyThoughtWidgetReceiver" android:exported="true" android:label="MC · Daily Thought">
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_thought_info" />
         </receiver>

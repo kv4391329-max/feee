@@ -1,15 +1,12 @@
 package com.example.feature.library
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -37,16 +34,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.DialogProperties
 import com.example.core.designsystem.EmptyStateCard
 import com.example.core.designsystem.GlassButton
 import com.example.core.designsystem.GlassCard
 import com.example.core.designsystem.GlassChip
-import com.example.core.designsystem.LocalAppLanguage
 import com.example.core.designsystem.LocalMcTheme
 import com.example.core.designsystem.McIcons
 import com.example.core.designsystem.SectionHeader
-import com.example.core.designsystem.tr
 import com.example.core.model.WishlistType
 import com.example.data.local.BookEntity
 import com.example.data.local.WishlistItemEntity
@@ -64,7 +58,6 @@ fun LibraryWishlistScreen(
     modifier: Modifier = Modifier
 ) {
     val tokens = LocalMcTheme.current
-    val lang = LocalAppLanguage.current
     var activeTab by remember { mutableIntStateOf(0) } // 0 = Library, 1 = Wishlist
     var selectedWishlistFilter by remember { mutableStateOf<WishlistType?>(null) }
     var showAddBookDialog by remember { mutableStateOf(false) }
@@ -76,196 +69,110 @@ fun LibraryWishlistScreen(
         else wishlist.filter { it.type == selectedWishlistFilter?.name }
     }
 
-    val bookCardContent: @Composable (BookEntity, Modifier) -> Unit = { book, cardModifier ->
-        val dateStr = LocalDate.ofEpochDay(book.finishedEpochDay)
-            .format(DateTimeFormatter.ofPattern("dd.MM.yyyy"))
-        GlassCard(modifier = cardModifier) {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = dateStr,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = tokens.accent
-                    )
-                    IconButton(onClick = { onDeleteBook(book) }, modifier = Modifier.size(36.dp)) {
-                        Icon(Icons.Rounded.DeleteOutline, contentDescription = "Удалить", tint = tokens.textMuted)
-                    }
-                }
-                Text(book.title, style = MaterialTheme.typography.titleMedium, color = tokens.textPrimary)
-                Text(book.author, style = MaterialTheme.typography.bodyMedium, color = tokens.textSecondary)
-                Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                    repeat(5) { idx ->
-                        Icon(
-                            imageVector = if (idx < book.rating) Icons.Rounded.Star else Icons.Rounded.StarBorder,
-                            contentDescription = null,
-                            tint = tokens.accent,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                }
-                if (book.notes.isNotBlank()) {
-                    Text(book.notes, style = MaterialTheme.typography.bodyMedium, color = tokens.textSecondary)
-                }
-            }
-        }
-    }
-
-    val wishCardContent: @Composable (WishlistItemEntity, Modifier) -> Unit = { item, cardModifier ->
-        val typeLabel = WishlistType.entries.find { it.name == item.type }?.displayLabel(lang) ?: item.type
-        GlassCard(
-            onClick = {
-                editingWish = item
-                showWishDialog = true
-            },
-            modifier = cardModifier
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                IconButton(
-                    onClick = {
-                        val nowFulfilled = !item.isFulfilled
-                        onUpsertWishlist(
-                            item.copy(
-                                isFulfilled = nowFulfilled,
-                                fulfilledAtMillis = if (nowFulfilled) System.currentTimeMillis() else null
-                            )
-                        )
-                    },
-                    modifier = Modifier.size(48.dp)
-                ) {
-                    Icon(
-                        imageVector = if (item.isFulfilled) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
-                        contentDescription = "Отметить сбылось",
-                        tint = if (item.isFulfilled) tokens.success else tokens.accent
-                    )
-                }
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = if (item.isFulfilled) "$typeLabel · Сбылось" else typeLabel,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (item.isFulfilled) tokens.success else tokens.accent
-                    )
-                    Text(item.title, style = MaterialTheme.typography.titleMedium, color = tokens.textPrimary)
-                    if (item.notes.isNotBlank()) {
-                        Text(item.notes, style = MaterialTheme.typography.bodyMedium, color = tokens.textSecondary)
-                    }
-                }
-                IconButton(
-                    onClick = {
-                        editingWish = item
-                        showWishDialog = true
-                    },
-                    modifier = Modifier.size(40.dp)
-                ) {
-                    Icon(Icons.Rounded.Edit, contentDescription = "Редактировать", tint = tokens.accent)
-                }
-                IconButton(onClick = { onDeleteWishlist(item) }, modifier = Modifier.size(40.dp)) {
-                    Icon(Icons.Rounded.DeleteOutline, contentDescription = "Удалить", tint = tokens.textMuted)
-                }
-            }
-        }
-    }
-
-    BoxWithConstraints(
+    LazyColumn(
         modifier = modifier.fillMaxSize(),
-        contentAlignment = Alignment.TopCenter
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        val isWide = maxWidth >= 820.dp
-
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .widthIn(max = 1280.dp),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            item(key = "lib_header") {
-                SectionHeader(
-                    title = tr("Библиотека и желания", "Library & Wishlist"),
-                    subtitle = tr("Прочитанные книги, цели, места и желания", "Books, goals, places & wishes"),
-                    trailing = {
-                        GlassButton(
-                            text = if (activeTab == 0) tr("Книга", "Book") else tr("Желание", "Wish"),
-                            icon = Icons.Rounded.Add,
-                            onClick = {
-                                if (activeTab == 0) {
-                                    showAddBookDialog = true
-                                } else {
-                                    editingWish = null
-                                    showWishDialog = true
-                                }
+        item(key = "lib_header") {
+            SectionHeader(
+                title = "Library & Wishlist",
+                subtitle = "Прочитанные книги, цели, места и желания",
+                trailing = {
+                    GlassButton(
+                        text = if (activeTab == 0) "Книга" else "Желание",
+                        icon = Icons.Rounded.Add,
+                        onClick = {
+                            if (activeTab == 0) {
+                                showAddBookDialog = true
+                            } else {
+                                editingWish = null
+                                showWishDialog = true
                             }
-                        )
-                    }
+                        }
+                    )
+                }
+            )
+        }
+
+        item(key = "lib_tabs") {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                GlassChip(
+                    label = "Книги (${books.size})",
+                    selected = activeTab == 0,
+                    onClick = { activeTab = 0 }
+                )
+                GlassChip(
+                    label = "Wishlist (${wishlist.size})",
+                    selected = activeTab == 1,
+                    onClick = { activeTab = 1 }
                 )
             }
+        }
 
-            item(key = "lib_tabs") {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    GlassChip(
-                        label = tr("Книги (${books.size})", "Books (${books.size})"),
-                        selected = activeTab == 0,
-                        onClick = { activeTab = 0 }
-                    )
-                    GlassChip(
-                        label = tr("Желания (${wishlist.size})", "Wishlist (${wishlist.size})"),
-                        selected = activeTab == 1,
-                        onClick = { activeTab = 1 }
+        if (activeTab == 0) {
+            if (books.isEmpty()) {
+                item(key = "books_empty") {
+                    EmptyStateCard(
+                        icon = McIcons.Library,
+                        title = "Библиотека пуста",
+                        description = "Записывайте прочитанные книги с автором, оценкой, датой и главными мыслями.",
+                        actionLabel = "Добавить книгу",
+                        onAction = { showAddBookDialog = true }
                     )
                 }
-            }
-
-            if (activeTab == 0) {
-                if (books.isEmpty()) {
-                    item(key = "books_empty") {
-                        EmptyStateCard(
-                            icon = McIcons.Library,
-                            title = "Библиотека пуста",
-                            description = "Записывайте прочитанные книги с автором, оценкой, датой и главными мыслями.",
-                            actionLabel = "Добавить книгу",
-                            onAction = { showAddBookDialog = true }
-                        )
-                    }
-                } else if (isWide) {
-                    val chunkedBooks = books.chunked(2)
-                    items(chunkedBooks, key = { row -> "book_row_${row.first().id}" }) { rowItems ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(16.dp),
-                            verticalAlignment = Alignment.Top
-                        ) {
-                            rowItems.forEach { book ->
-                                bookCardContent(book, Modifier.weight(1f))
+            } else {
+                items(books, key = { it.id }) { book ->
+                    val dateStr = LocalDate.ofEpochDay(book.finishedEpochDay)
+                        .format(DateTimeFormatter.ofPattern("dd.MM.yyyy"))
+                    GlassCard(modifier = Modifier.fillMaxWidth()) {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = dateStr,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = tokens.accent
+                                )
+                                IconButton(onClick = { onDeleteBook(book) }, modifier = Modifier.size(36.dp)) {
+                                    Icon(Icons.Rounded.DeleteOutline, contentDescription = "Удалить", tint = tokens.textMuted)
+                                }
                             }
-                            if (rowItems.size == 1) {
-                                Spacer(modifier = Modifier.weight(1f))
+                            Text(book.title, style = MaterialTheme.typography.titleMedium, color = tokens.textPrimary)
+                            Text(book.author, style = MaterialTheme.typography.bodyMedium, color = tokens.textSecondary)
+                            Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                                repeat(5) { idx ->
+                                    Icon(
+                                        imageVector = if (idx < book.rating) Icons.Rounded.Star else Icons.Rounded.StarBorder,
+                                        contentDescription = null,
+                                        tint = tokens.accent,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                            if (book.notes.isNotBlank()) {
+                                Text(book.notes, style = MaterialTheme.typography.bodyMedium, color = tokens.textSecondary)
                             }
                         }
                     }
-                } else {
-                    items(books, key = { it.id }) { book ->
-                        bookCardContent(book, Modifier.fillMaxWidth())
-                    }
                 }
+            }
         } else {
             item(key = "wish_filters") {
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     item(key = "wish_all") {
                         GlassChip(
-                            label = tr("Все", "All"),
+                            label = "Все",
                             selected = selectedWishlistFilter == null,
                             onClick = { selectedWishlistFilter = null }
                         )
                     }
                     items(WishlistType.entries, key = { it.name }) { type ->
                         GlassChip(
-                            label = type.displayLabel(lang),
+                            label = type.label,
                             selected = selectedWishlistFilter == type,
                             onClick = { selectedWishlistFilter = type }
                         )
@@ -286,28 +193,65 @@ fun LibraryWishlistScreen(
                         }
                     )
                 }
-            } else if (isWide) {
-                val chunkedWish = filteredWishlist.chunked(2)
-                items(chunkedWish, key = { row -> "wish_row_${row.first().id}" }) { rowItems ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(16.dp),
-                        verticalAlignment = Alignment.Top
+            } else {
+                items(filteredWishlist, key = { it.id }) { item ->
+                    val typeLabel = WishlistType.entries.find { it.name == item.type }?.label ?: item.type
+                    GlassCard(
+                        onClick = {
+                            editingWish = item
+                            showWishDialog = true
+                        },
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        rowItems.forEach { item ->
-                            wishCardContent(item, Modifier.weight(1f))
-                        }
-                        if (rowItems.size == 1) {
-                            Spacer(modifier = Modifier.weight(1f))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            IconButton(
+                                onClick = {
+                                    val nowFulfilled = !item.isFulfilled
+                                    onUpsertWishlist(
+                                        item.copy(
+                                            isFulfilled = nowFulfilled,
+                                            fulfilledAtMillis = if (nowFulfilled) System.currentTimeMillis() else null
+                                        )
+                                    )
+                                },
+                                modifier = Modifier.size(48.dp)
+                            ) {
+                                Icon(
+                                    imageVector = if (item.isFulfilled) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
+                                    contentDescription = "Отметить сбылось",
+                                    tint = if (item.isFulfilled) tokens.success else tokens.accent
+                                )
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = if (item.isFulfilled) "$typeLabel · Сбылось" else typeLabel,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (item.isFulfilled) tokens.success else tokens.accent
+                                )
+                                Text(item.title, style = MaterialTheme.typography.titleMedium, color = tokens.textPrimary)
+                                if (item.notes.isNotBlank()) {
+                                    Text(item.notes, style = MaterialTheme.typography.bodyMedium, color = tokens.textSecondary)
+                                }
+                            }
+                            IconButton(
+                                onClick = {
+                                    editingWish = item
+                                    showWishDialog = true
+                                },
+                                modifier = Modifier.size(40.dp)
+                            ) {
+                                Icon(Icons.Rounded.Edit, contentDescription = "Редактировать", tint = tokens.accent)
+                            }
+                            IconButton(onClick = { onDeleteWishlist(item) }, modifier = Modifier.size(40.dp)) {
+                                Icon(Icons.Rounded.DeleteOutline, contentDescription = "Удалить", tint = tokens.textMuted)
+                            }
                         }
                     }
                 }
-            } else {
-                items(filteredWishlist, key = { it.id }) { item ->
-                    wishCardContent(item, Modifier.fillMaxWidth())
-                }
             }
-        }
         }
     }
 
@@ -318,15 +262,11 @@ fun LibraryWishlistScreen(
         var bNotes by remember { mutableStateOf("") }
         AlertDialog(
             onDismissRequest = { showAddBookDialog = false },
-            properties = DialogProperties(usePlatformDefaultWidth = false),
-            modifier = Modifier
-                .fillMaxWidth(0.92f)
-                .widthIn(max = 600.dp),
             title = { Text("Прочитанная книга") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(value = bTitle, onValueChange = { bTitle = it }, label = { Text("Название") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(value = bAuthor, onValueChange = { bAuthor = it }, label = { Text("Автор") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = bTitle, onValueChange = { bTitle = it }, label = { Text("Название") }, singleLine = true)
+                    OutlinedTextField(value = bAuthor, onValueChange = { bAuthor = it }, label = { Text("Автор") }, singleLine = true)
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("Оценка: ", style = MaterialTheme.typography.labelLarge)
                         (1..5).forEach { r ->
@@ -339,7 +279,7 @@ fun LibraryWishlistScreen(
                             }
                         }
                     }
-                    OutlinedTextField(value = bNotes, onValueChange = { bNotes = it }, label = { Text("Заметка") }, minLines = 2, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = bNotes, onValueChange = { bNotes = it }, label = { Text("Заметка") }, minLines = 2)
                 }
             },
             confirmButton = {
@@ -376,20 +316,16 @@ fun LibraryWishlistScreen(
                 showWishDialog = false
                 editingWish = null
             },
-            properties = DialogProperties(usePlatformDefaultWidth = false),
-            modifier = Modifier
-                .fillMaxWidth(0.92f)
-                .widthIn(max = 600.dp),
             title = { Text(if (current == null) "Новое желание / цель" else "Редактировать желание") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(value = wTitle, onValueChange = { wTitle = it }, label = { Text("Название") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = wTitle, onValueChange = { wTitle = it }, label = { Text("Название") }, singleLine = true)
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         items(WishlistType.entries) { t ->
-                            GlassChip(label = t.displayLabel(lang), selected = wType == t, onClick = { wType = t })
+                            GlassChip(label = t.label, selected = wType == t, onClick = { wType = t })
                         }
                     }
-                    OutlinedTextField(value = wNotes, onValueChange = { wNotes = it }, label = { Text("Заметка") }, minLines = 2, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = wNotes, onValueChange = { wNotes = it }, label = { Text("Заметка") }, minLines = 2)
                 }
             },
             confirmButton = {

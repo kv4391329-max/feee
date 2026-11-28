@@ -21,44 +21,22 @@ object DeXModeDetector {
 
     val shortcuts: List<DeXShortcut> = listOf(
         DeXShortcut("Ctrl + 1", "Главная (Дом)"),
-        DeXShortcut("Ctrl + 2", "Запустить Фокус"),
-        DeXShortcut("Ctrl + 3", "Напоминания"),
-        DeXShortcut("Ctrl + 4", "Финансы"),
+        DeXShortcut("Ctrl + 2", "Запустить Focus"),
+        DeXShortcut("Ctrl + 3", "Проекты"),
+        DeXShortcut("Ctrl + 4", "Вызовы"),
         DeXShortcut("Ctrl + 5 / Ctrl + M", "Музыка (открыть / свернуть)"),
-        DeXShortcut("Ctrl + 6", "Хронология жизни"),
+        DeXShortcut("Ctrl + 6", "My Timeline (Хронология жизни)"),
         DeXShortcut("Ctrl + 7 / Ctrl + K", "База знаний"),
         DeXShortcut("Ctrl + 8", "Профиль и Настройки"),
         DeXShortcut("Ctrl + 9", "What If"),
-        DeXShortcut("Ctrl + 0", "ИИ-помощник (при введённом API-ключе)"),
-        DeXShortcut("Ctrl + Enter", "Старт / Стоп режима Фокус"),
+        DeXShortcut("Ctrl + 0", "ИИ-помощник"),
+        DeXShortcut("Ctrl + Enter", "Старт / Стоп режима Focus"),
         DeXShortcut("Пробел / Ctrl + Пробел", "Пауза / Старт музыки"),
         DeXShortcut("Ctrl + ← / Ctrl + →", "Предыдущий / следующий трек"),
         DeXShortcut("Ctrl + ↑ / Ctrl + ↓", "Громкость музыки ±10%"),
         DeXShortcut("F1 / Ctrl + /", "Справка по горячим клавишам DeX"),
-        DeXShortcut("Esc", "Назад, закрыть плеер/диалог или выйти из Фокуса")
+        DeXShortcut("Esc", "Закрыть плеер, диалог или выйти из Focus")
     )
-
-    fun shortcutsFor(lang: String): List<DeXShortcut> {
-        if (lang != "en") return shortcuts
-        return listOf(
-            DeXShortcut("Ctrl + 1", "Home"),
-            DeXShortcut("Ctrl + 2", "Start Focus"),
-            DeXShortcut("Ctrl + 3", "Reminders"),
-            DeXShortcut("Ctrl + 4", "Finance"),
-            DeXShortcut("Ctrl + 5 / Ctrl + M", "Music (open / collapse)"),
-            DeXShortcut("Ctrl + 6", "My Timeline"),
-            DeXShortcut("Ctrl + 7 / Ctrl + K", "Knowledge Base"),
-            DeXShortcut("Ctrl + 8", "Profile & Settings"),
-            DeXShortcut("Ctrl + 9", "What If"),
-            DeXShortcut("Ctrl + 0", "AI Assistant (when API key set)"),
-            DeXShortcut("Ctrl + Enter", "Start / Stop Focus mode"),
-            DeXShortcut("Space / Ctrl + Space", "Play / Pause music"),
-            DeXShortcut("Ctrl + ← / Ctrl + →", "Previous / Next track"),
-            DeXShortcut("Ctrl + ↑ / Ctrl + ↓", "Music volume ±10%"),
-            DeXShortcut("F1 / Ctrl + /", "DeX keyboard shortcuts"),
-            DeXShortcut("Esc", "Back, close player/dialog or exit Focus")
-        )
-    }
 
     fun isSamsungDeXActive(context: Context): Boolean {
         return isDeXConfiguration(context.resources.configuration, context)

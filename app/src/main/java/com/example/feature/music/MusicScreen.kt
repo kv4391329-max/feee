@@ -90,37 +90,34 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.layout.boundsInRoot
-import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.graphics.graphicsLayer
-import kotlin.math.roundToInt
 import coil.compose.AsyncImage
 import com.example.MusicLibraryUiState
 import com.example.core.designsystem.EmptyStateCard
 import com.example.core.designsystem.GlassButton
 import com.example.core.designsystem.GlassCard
 import com.example.core.designsystem.GlassChip
-import com.example.core.designsystem.LocalAppLanguage
 import com.example.core.designsystem.LocalMcTheme
 import com.example.core.designsystem.McIcons
 import com.example.core.designsystem.ModernSlider
 import com.example.core.designsystem.MonoTabularFontFamily
-import com.example.core.designsystem.tr
 import com.example.core.model.RepeatMode
 import com.example.data.local.AudioTrackEntity
 import com.example.data.local.PlaylistEntity
@@ -129,7 +126,9 @@ import com.example.data.music.MusicController
 import com.example.data.music.MusicPlayerState
 import com.example.feature.focus.formatShortTime
 import java.io.File
+import kotlin.math.PI
 import kotlin.math.cos
+import kotlin.math.roundToInt
 import kotlin.math.sin
 
 private enum class LibraryFilterMode {
@@ -155,14 +154,11 @@ fun MusicScreen(
     onAddTrackToPlaylist: (Long, String) -> Unit,
     onRemovePlaylistTrack: (Long) -> Unit,
     onMovePlaylistTrack: (Long, Int, Int) -> Unit,
-    onArtworkCenterChanged: (Offset) -> Unit = {},
     onClose: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    val view = LocalView.current
     val tokens = LocalMcTheme.current
-    val lang = LocalAppLanguage.current
     val density = LocalDensity.current
 
     var showLibrarySheet by remember { mutableStateOf(false) }
@@ -175,42 +171,38 @@ fun MusicScreen(
     var showMultiAddSheet by remember { mutableStateOf(false) }
     var multiAddSearchQuery by remember { mutableStateOf("") }
 
-    // Smooth drag-down dismiss for the floating Music popup (no layout swap ghosting)
+    BackHandler(enabled = onClose != null) {
+        onClose?.invoke()
+    }
+
+    // Smooth swipe-down-to-dismiss overlay state
     var rawDragOffsetY by remember { mutableFloatStateOf(0f) }
     var isDraggingDown by remember { mutableStateOf(false) }
-    var dismissDispatched by remember { mutableStateOf(false) }
     val dismissThresholdPx = with(density) { 125.dp.toPx() }
-    val triggerDismiss: () -> Unit = {
-        if (onClose != null && !dismissDispatched) {
-            dismissDispatched = true
-            onClose.invoke()
-        }
-    }
+    val animatedOffsetY by animateFloatAsState(
+        targetValue = rawDragOffsetY,
+        animationSpec = tween(if (isDraggingDown) 0 else 220),
+        label = "music_overlay_drag_y"
+    )
+    val dragProgress = (animatedOffsetY / (dismissThresholdPx * 2f)).coerceIn(0f, 0.65f)
 
-    BackHandler(enabled = onClose != null) {
-        triggerDismiss()
-    }
-
-    // Real-time audio envelope state (runs frame loop ONLY while playing to save CPU/battery)
+    // Real-time beat & volume state for pulsing substance visualizer
+    var beatPulse by remember { mutableFloatStateOf(0f) }
     var audioLevel by remember { mutableFloatStateOf(0f) }
     var audioBass by remember { mutableFloatStateOf(0f) }
-    var substancePhase by remember { mutableFloatStateOf(0.8f) }
+    var substancePhase by remember { mutableFloatStateOf(0f) }
 
     LaunchedEffect(playerState.isPlaying, playerState.volume) {
-        if (!playerState.isPlaying) {
-            audioLevel = 0f
-            audioBass = 0f
-            return@LaunchedEffect
-        }
         var lastNanos = 0L
         while (true) {
             withFrameNanos { frameNanos ->
                 if (lastNanos != 0L) {
                     val dt = ((frameNanos - lastNanos) / 1_000_000_000f).coerceIn(0f, 0.05f)
-                    val sample = AudioReactiveMonitor.sample(true, playerState.volume)
+                    val sample = AudioReactiveMonitor.sample(playerState.isPlaying, playerState.volume)
                     audioLevel = sample.level
                     audioBass = sample.bass
-                    substancePhase += dt * (0.72f + audioLevel * 1.1f)
+                    beatPulse = sample.beatPulse
+                    substancePhase += dt * (1.10f + audioLevel * 2.4f + beatPulse * 1.8f)
                 }
                 lastNanos = frameNanos
             }
@@ -268,84 +260,53 @@ fun MusicScreen(
             .sortedBy { it.orderIndex }
     }
 
-    val activeContextLabel = remember(library.playlists, library.activePlaylistId, library.tracks.size, lang) {
+    val activeContextLabel = remember(library.playlists, library.activePlaylistId, library.tracks.size) {
         val activePl = library.playlists.find { it.id == library.activePlaylistId }
-        activePl?.name ?: tr(lang, "Все треки (${library.tracks.size})", "All tracks (${library.tracks.size})")
+        activePl?.name ?: "Все треки (${library.tracks.size})"
     }
 
-    val animatedDragY by animateFloatAsState(
-        targetValue = if (isDraggingDown) rawDragOffsetY else 0f,
-        animationSpec = tween(if (isDraggingDown) 0 else 220),
-        label = "music_popup_drag_y"
-    )
-    val dragProgress = (animatedDragY / (dismissThresholdPx * 2.4f)).coerceIn(0f, 0.35f)
-
-    BoxWithConstraints(
+    Box(
         modifier = modifier
             .fillMaxSize()
-            .windowInsetsPadding(WindowInsets.safeDrawing)
-            .padding(horizontal = 10.dp, vertical = 8.dp),
+            .offset { IntOffset(0, animatedOffsetY.roundToInt()) }
+            .alpha(1f - dragProgress * 0.45f)
+            .pointerInput(onClose) {
+                detectVerticalDragGestures(
+                    onDragStart = { isDraggingDown = true },
+                    onDragEnd = {
+                        isDraggingDown = false
+                        if (rawDragOffsetY >= dismissThresholdPx && onClose != null) {
+                            rawDragOffsetY = 0f
+                            onClose()
+                        } else {
+                            rawDragOffsetY = 0f
+                        }
+                    },
+                    onDragCancel = {
+                        isDraggingDown = false
+                        rawDragOffsetY = 0f
+                    },
+                    onVerticalDrag = { change, dragAmount ->
+                        if (dragAmount > 0f || rawDragOffsetY > 0f) {
+                            change.consume()
+                            rawDragOffsetY = (rawDragOffsetY + dragAmount).coerceAtLeast(0f)
+                        }
+                    }
+                )
+            }
+            .windowInsetsPadding(WindowInsets.safeDrawing),
         contentAlignment = Alignment.Center
     ) {
-        val isWidePopup = maxWidth >= 780.dp
-        Surface(
-            shape = RoundedCornerShape(28.dp),
-            color = tokens.glassSurfaceElevated.copy(alpha = 0.94f),
-            border = BorderStroke(1.dp, tokens.glassBorder),
-            shadowElevation = 20.dp,
-            modifier = Modifier
-                .fillMaxSize()
-                .widthIn(max = 1240.dp)
-                .offset { IntOffset(0, animatedDragY.roundToInt()) }
-                .graphicsLayer {
-                    val s = 1f - dragProgress * 0.14f
-                    scaleX = s
-                    scaleY = s
-                    alpha = 1f - dragProgress * 0.45f
-                }
-                .pointerInput(onClose) {
-                    detectVerticalDragGestures(
-                        onDragStart = { isDraggingDown = true },
-                        onDragEnd = {
-                            isDraggingDown = false
-                            if (rawDragOffsetY >= dismissThresholdPx && onClose != null) {
-                                triggerDismiss()
-                            } else {
-                                rawDragOffsetY = 0f
-                            }
-                        },
-                        onDragCancel = {
-                            isDraggingDown = false
-                            rawDragOffsetY = 0f
-                        },
-                        onVerticalDrag = { change, dragAmount ->
-                            if (dragAmount > 0f || rawDragOffsetY > 0f) {
-                                change.consume()
-                                rawDragOffsetY = (rawDragOffsetY + dragAmount).coerceAtLeast(0f)
-                            }
-                        }
-                    )
-                }
-                .testTag("music_popup_container")
-        ) {
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = if (isWidePopup) 22.dp else 16.dp, vertical = 12.dp)
+                .widthIn(max = 560.dp)
+                .padding(horizontal = 20.dp, vertical = 10.dp)
         ) {
-            val isWideSplit = maxWidth >= 820.dp
             val compactArtSize = (maxHeight * 0.28f).coerceIn(156.dp, 240.dp)
 
-            Row(
-                modifier = Modifier.fillMaxSize(),
-                horizontalArrangement = Arrangement.spacedBy(20.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
             Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxSize()
-                    .widthIn(max = 560.dp),
+                modifier = Modifier.fillMaxSize(),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.SpaceBetween
             ) {
@@ -368,14 +329,14 @@ fun MusicScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         IconButton(
-                            onClick = { triggerDismiss() },
+                            onClick = { onClose?.invoke() },
                             modifier = Modifier
                                 .size(48.dp)
                                 .testTag("music_close_button")
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.KeyboardArrowDown,
-                                contentDescription = tr("Закрыть музыку", "Close music"),
+                                contentDescription = "Свернуть музыку",
                                 tint = tokens.textPrimary,
                                 modifier = Modifier.size(28.dp)
                             )
@@ -385,7 +346,7 @@ fun MusicScreen(
                             shape = RoundedCornerShape(999.dp),
                             color = tokens.cardSurface.copy(alpha = 0.72f),
                             border = BorderStroke(1.dp, tokens.cardBorder),
-                            modifier = Modifier.clickable { if (!isWideSplit) showLibrarySheet = true }
+                            modifier = Modifier.clickable { showLibrarySheet = true }
                         ) {
                             Row(
                                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
@@ -408,22 +369,18 @@ fun MusicScreen(
                             }
                         }
 
-                        if (!isWideSplit) {
-                            IconButton(
-                                onClick = { showLibrarySheet = true },
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .testTag("music_library_button")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.LibraryMusic,
-                                    contentDescription = tr("Медиатека и плейлисты", "Library & playlists"),
-                                    tint = tokens.accent,
-                                    modifier = Modifier.size(24.dp)
-                                )
-                            }
-                        } else {
-                            Spacer(modifier = Modifier.size(48.dp))
+                        IconButton(
+                            onClick = { showLibrarySheet = true },
+                            modifier = Modifier
+                                .size(48.dp)
+                                .testTag("music_library_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.LibraryMusic,
+                                contentDescription = "Медиатека и плейлисты",
+                                tint = tokens.accent,
+                                modifier = Modifier.size(24.dp)
+                            )
                         }
                     }
                 }
@@ -437,31 +394,20 @@ fun MusicScreen(
                     verticalArrangement = Arrangement.Center
                 ) {
                     Box(
-                        modifier = Modifier
-                            .size(compactArtSize + 64.dp)
-                            .onGloballyPositioned { coords ->
-                                val vw = view.width.toFloat()
-                                val vh = view.height.toFloat()
-                                if (vw > 0f && vh > 0f) {
-                                    val bounds = coords.boundsInRoot()
-                                    val normX = (bounds.center.x / vw).coerceIn(0.05f, 0.95f)
-                                    val normY = (bounds.center.y / vh).coerceIn(0.05f, 0.95f)
-                                    onArtworkCenterChanged(Offset(normX, normY))
-                                }
-                            },
+                        modifier = Modifier.size(compactArtSize + 64.dp),
                         contentAlignment = Alignment.Center
                     ) {
-                        // Smooth chaotic light radiating softly from center behind artwork
+                        // Clean centered, sharp gradient light & beat flashes behind the cover
                         if (tokens.atmosphere.musicGradientEnabled) {
                             MusicGradientLightHalo(
                                 intensity = tokens.atmosphere.musicGradientIntensity,
                                 sharpness = tokens.atmosphere.musicGradientSharpness,
                                 reactivity = tokens.atmosphere.musicAudioReactivity,
-                                amoled = tokens.atmosphere.musicAmoledBlack,
+                                amoled = tokens.atmosphere.musicAmoledBlack || tokens.atmosphere.amoledBlackEnabled,
                                 isPlaying = playerState.isPlaying,
                                 level = audioLevel,
                                 bass = audioBass,
-                                phase = substancePhase,
+                                beat = beatPulse,
                                 accent = tokens.atmosphere.effectiveMusicAccent,
                                 secondary = tokens.atmosphere.musicPreset.liquid1,
                                 tertiary = tokens.atmosphere.musicPreset.liquid3,
@@ -627,207 +573,34 @@ fun MusicScreen(
                                 trackHeight = 5.dp,
                                 modifier = Modifier.weight(1f)
                             )
-                            if (!isWideSplit) {
-                                Surface(
-                                    shape = RoundedCornerShape(12.dp),
-                                    color = tokens.accent.copy(alpha = 0.14f),
-                                    border = BorderStroke(1.dp, tokens.accent.copy(alpha = 0.35f)),
-                                    modifier = Modifier.clickable { showLibrarySheet = true }
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.QueueMusic,
-                                            contentDescription = tr("Треки", "Tracks"),
-                                            tint = tokens.accent,
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                        Text(
-                                            text = "${library.tracks.size}",
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = tokens.accent
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            if (isWideSplit) {
-                GlassCard(
-                    elevated = true,
-                    cornerRadius = 26.dp,
-                    contentPadding = PaddingValues(14.dp),
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxSize()
-                        .testTag("music_dex_inline_library")
-                ) {
-                    LazyColumn(
-                        modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(bottom = 16.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        item(key = "dex_lib_top") {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(tr("Медиатека", "Media Library"), style = MaterialTheme.typography.titleLarge, color = tokens.textPrimary)
-                                    Text(
-                                        text = tr("${library.tracks.size} треков · плейлисты и папки", "${library.tracks.size} tracks · playlists & folders"),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = tokens.textSecondary
-                                    )
-                                }
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    IconButton(onClick = { safFolderLauncher.launch(null) }, modifier = Modifier.size(42.dp)) {
-                                        Icon(Icons.Rounded.FolderOpen, contentDescription = "Выбрать папку SAF", tint = tokens.accent)
-                                    }
-                                    IconButton(onClick = onRefreshScan, modifier = Modifier.size(42.dp)) {
-                                        if (library.isScanning) {
-                                            CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = tokens.accent)
-                                        } else {
-                                            Icon(Icons.Rounded.Refresh, contentDescription = "Сканировать", tint = tokens.textPrimary)
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
-                        item(key = "dex_lib_chips") {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                LazyRow(
-                                    modifier = Modifier.weight(1f),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    item(key = "dex_chip_all") {
-                                        GlassChip(
-                                            label = "Все (${library.tracks.size})",
-                                            selected = filterMode == LibraryFilterMode.ALL,
-                                            onClick = {
-                                                filterMode = LibraryFilterMode.ALL
-                                                selectedPlaylistId = null
-                                            }
-                                        )
-                                    }
-                                    items(library.playlists, key = { "dex_pl_${it.id}" }) { pl ->
-                                        GlassChip(
-                                            label = pl.name,
-                                            selected = filterMode == LibraryFilterMode.PLAYLIST && selectedPlaylistId == pl.id,
-                                            onClick = {
-                                                filterMode = LibraryFilterMode.PLAYLIST
-                                                selectedPlaylistId = pl.id
-                                            }
-                                        )
-                                    }
-                                    item(key = "dex_chip_hidden") {
-                                        GlassChip(
-                                            label = "Скрытые (${library.hiddenTracks.size})",
-                                            selected = filterMode == LibraryFilterMode.HIDDEN,
-                                            onClick = {
-                                                filterMode = LibraryFilterMode.HIDDEN
-                                                selectedPlaylistId = null
-                                            }
-                                        )
-                                    }
-                                }
-                                Spacer(modifier = Modifier.width(8.dp))
-                                GlassChip(
-                                    label = "+ Плейлист",
-                                    selected = false,
-                                    onClick = { showCreatePlaylistDialog = true }
-                                )
-                            }
-                        }
-
-                        item(key = "dex_music_search") {
-                            OutlinedTextField(
-                                value = searchQuery,
-                                onValueChange = { searchQuery = it },
-                                label = { Text("Поиск по названию или исполнителю") },
-                                leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
-                                singleLine = true,
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                        }
-
-                        val dexTracks = when (filterMode) {
-                            LibraryFilterMode.HIDDEN -> library.hiddenTracks
-                            LibraryFilterMode.PLAYLIST -> activePlaylistEntries.mapNotNull { trackLookup[it.trackUri] }
-                            LibraryFilterMode.ALL -> filteredTracks
-                        }
-
-                        itemsIndexed(dexTracks, key = { _, t -> "dex_tr_${filterMode}_${t.uri}" }) { idx, track ->
-                            GlassCard(
-                                onClick = {
-                                    when (filterMode) {
-                                        LibraryFilterMode.HIDDEN -> onUnhideTrack(track.uri)
-                                        LibraryFilterMode.PLAYLIST -> activePlaylist?.let { onPlayPlaylist(it.id, track.uri) }
-                                        LibraryFilterMode.ALL -> {
-                                            val realIdx = library.tracks.indexOfFirst { it.uri == track.uri }.coerceAtLeast(0)
-                                            onPlayAll(realIdx)
-                                        }
-                                    }
-                                },
-                                contentPadding = PaddingValues(10.dp),
-                                modifier = Modifier.fillMaxWidth()
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = tokens.accent.copy(alpha = 0.14f),
+                                border = BorderStroke(1.dp, tokens.accent.copy(alpha = 0.35f)),
+                                modifier = Modifier.clickable { showLibrarySheet = true }
                             ) {
                                 Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.CenterVertically
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
-                                    TrackArtworkThumb(artPath = track.artCachePath, sizeDp = 40)
-                                    Spacer(modifier = Modifier.width(10.dp))
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = track.title,
-                                            style = MaterialTheme.typography.titleMedium,
-                                            color = if (playerState.currentUri == track.uri) tokens.accent else tokens.textPrimary,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                        Text(
-                                            text = "${track.artist} · ${formatShortTime(track.durationMs)}",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = tokens.textSecondary,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                    if (filterMode == LibraryFilterMode.HIDDEN) {
-                                        IconButton(onClick = { onUnhideTrack(track.uri) }, modifier = Modifier.size(38.dp)) {
-                                            Icon(Icons.Rounded.Visibility, contentDescription = tr("Вернуть", "Restore"), tint = tokens.accent)
-                                        }
-                                    } else {
-                                        if (library.playlists.isNotEmpty()) {
-                                            IconButton(onClick = { trackForPlaylistPicker = track }, modifier = Modifier.size(38.dp)) {
-                                                Icon(Icons.Rounded.PlaylistAdd, contentDescription = tr("В плейлист", "Add to playlist"), tint = tokens.textSecondary)
-                                            }
-                                        }
-                                        IconButton(onClick = { onHideTrack(track.uri) }, modifier = Modifier.size(38.dp)) {
-                                            Icon(Icons.Rounded.VisibilityOff, contentDescription = tr("Скрыть", "Hide"), tint = tokens.textMuted)
-                                        }
-                                    }
+                                    Icon(
+                                        imageVector = Icons.Rounded.QueueMusic,
+                                        contentDescription = "Треки",
+                                        tint = tokens.accent,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Text(
+                                        text = "${library.tracks.size}",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = tokens.accent
+                                    )
                                 }
                             }
                         }
                     }
                 }
             }
-            }
-        }
         }
     }
 
@@ -1086,7 +859,7 @@ fun MusicScreen(
                                                 modifier = Modifier.fillMaxWidth(),
                                                 verticalAlignment = Alignment.CenterVertically
                                             ) {
-                                                 Icon(Icons.Rounded.DragHandle, contentDescription = null, tint = tokens.textMuted, modifier = Modifier.size(18.dp))
+                                                Icon(Icons.Rounded.DragHandle, contentDescription = null, tint = tokens.textMuted, modifier = Modifier.size(18.dp))
                                                 Spacer(modifier = Modifier.width(6.dp))
                                                 TrackArtworkThumb(artPath = track.artCachePath, sizeDp = 40)
                                                 Spacer(modifier = Modifier.width(10.dp))
@@ -1405,7 +1178,7 @@ fun MusicScreen(
 }
 
 /**
- * Smooth chaotic radial light radiating gently from behind the artwork without strobe beat flashes.
+ * Concentrated centered gradient light & sharp beat flashes behind the artwork, adapted to bright/dark theme.
  */
 @Composable
 private fun MusicGradientLightHalo(
@@ -1416,7 +1189,7 @@ private fun MusicGradientLightHalo(
     isPlaying: Boolean,
     level: Float,
     bass: Float,
-    phase: Float,
+    beat: Float,
     accent: Color,
     secondary: Color,
     tertiary: Color,
@@ -1426,55 +1199,52 @@ private fun MusicGradientLightHalo(
         val cx = size.width / 2f
         val cy = size.height / 2f
         val react = if (isPlaying) reactivity.coerceIn(0f, 1.5f) else 0f
-        val bassEnergy = (bass * react).coerceIn(0f, 1.2f)
-        val levelEnergy = (level * react).coerceIn(0f, 1.2f)
-        val smoothBreath = (levelEnergy * 0.45f + bassEnergy * 0.30f).coerceIn(0f, 1.0f)
+        val beatEnergy = (beat * react).coerceIn(0f, 1.5f)
+        val bassEnergy = (bass * react).coerceIn(0f, 1.5f)
+        val levelEnergy = (level * react).coerceIn(0f, 1.5f)
+        val vuPulse = (levelEnergy * 0.65f + bassEnergy * 0.35f).coerceIn(0f, 1.5f)
 
-        val baseR = size.minDimension * (0.48f + smoothBreath * 0.08f)
-        val brightness = (0.20f + intensity * 0.46f + smoothBreath * 0.22f).coerceIn(0.12f, 0.95f)
-        val stop1 = (0.28f + (1f - sharpness) * 0.20f).coerceIn(0.20f, 0.54f)
-        val stop2 = (0.64f + (1f - sharpness) * 0.18f).coerceIn(0.54f, 0.86f)
+        val baseR = size.minDimension * (0.42f + vuPulse * 0.12f + beatEnergy * 0.06f)
+        val brightness = (0.24f + intensity * 0.62f + vuPulse * 0.48f + beatEnergy * 0.52f).coerceIn(0.12f, 1.45f)
+        val sharpStop1 = (0.32f + (1f - sharpness) * 0.22f).coerceIn(0.22f, 0.58f)
+        val sharpStop2 = (0.64f + (1f - sharpness) * 0.22f).coerceIn(0.55f, 0.88f)
 
-        val coreTint = if (amoled) {
+        // Bright themes get vivid white-tinted flashes; dark/AMOLED themes keep deep saturated contrast flashes
+        val flashCoreColor = if (amoled) {
             accent
         } else {
             Color(
-                red = (accent.red * 0.78f + 0.22f).coerceIn(0f, 1f),
-                green = (accent.green * 0.78f + 0.22f).coerceIn(0f, 1f),
-                blue = (accent.blue * 0.78f + 0.22f).coerceIn(0f, 1f),
+                red = (accent.red * 0.68f + 0.32f).coerceIn(0f, 1f),
+                green = (accent.green * 0.68f + 0.32f).coerceIn(0f, 1f),
+                blue = (accent.blue * 0.68f + 0.32f).coerceIn(0f, 1f),
                 alpha = 1f
             )
         }
 
-        val driftX = size.minDimension * 0.045f * sin(phase * 0.67f)
-        val driftY = size.minDimension * 0.045f * cos(phase * 0.53f)
-        val lobeA = Offset(cx + driftX, cy + driftY)
-        val lobeB = Offset(cx - driftX * 0.85f, cy + driftY * 0.75f)
-
         drawCircle(
             brush = Brush.radialGradient(
-                0.0f to secondary.copy(alpha = (0.28f * brightness).coerceIn(0f, 0.62f)),
-                0.58f to tertiary.copy(alpha = (0.18f * brightness).coerceIn(0f, 0.42f)),
+                0.0f to flashCoreColor.copy(alpha = ((0.38f + beatEnergy * 0.48f) * brightness).coerceIn(0f, 0.96f)),
+                sharpStop1 to tertiary.copy(alpha = ((0.32f + bassEnergy * 0.32f) * brightness).coerceIn(0f, 0.82f)),
+                sharpStop2 to secondary.copy(alpha = (0.16f * brightness).coerceIn(0f, 0.45f)),
                 1.0f to Color.Transparent,
-                center = lobeB,
-                radius = (baseR * 0.96f).coerceAtLeast(1f)
-            ),
-            center = lobeB,
-            radius = (baseR * 0.96f).coerceAtLeast(1f)
-        )
-
-        drawCircle(
-            brush = Brush.radialGradient(
-                0.0f to coreTint.copy(alpha = (0.34f * brightness).coerceIn(0f, 0.70f)),
-                stop1 to tertiary.copy(alpha = (0.24f * brightness).coerceIn(0f, 0.56f)),
-                stop2 to secondary.copy(alpha = (0.12f * brightness).coerceIn(0f, 0.32f)),
-                1.0f to Color.Transparent,
-                center = lobeA,
+                center = Offset(cx, cy),
                 radius = baseR.coerceAtLeast(1f)
             ),
-            center = lobeA,
+            center = Offset(cx, cy),
             radius = baseR.coerceAtLeast(1f)
         )
+
+        // Sharp centered beat flash ring expanding gently around the cover
+        if (beatEnergy > 0.04f) {
+            val ringR = size.minDimension * (0.35f + (1f - beat.coerceIn(0f, 1f)) * 0.14f + bassEnergy * 0.04f)
+            val strokeW = (14f * (1f - sharpness * 0.55f) + 3.5f)
+            drawCircle(
+                color = flashCoreColor.copy(alpha = (beatEnergy * 0.62f * intensity).coerceIn(0f, 0.90f)),
+                radius = ringR.coerceAtLeast(1f),
+                center = Offset(cx, cy),
+                style = Stroke(width = strokeW)
+            )
+        }
     }
 }
 
@@ -1866,80 +1636,76 @@ fun MiniPlayerBar(
 
     GlassCard(
         elevated = true,
-        cornerRadius = 15.dp,
+        cornerRadius = 18.dp,
         onClick = onOpenMusic,
         contentPadding = PaddingValues(0.dp),
         modifier = modifier
             .fillMaxWidth()
-            .height(56.dp)
             .testTag("mini_player_bar")
     ) {
-        Column(modifier = Modifier.fillMaxSize()) {
+        Column(modifier = Modifier.fillMaxWidth()) {
             Row(
                 modifier = Modifier
-                    .weight(1f)
                     .fillMaxWidth()
-                    .padding(horizontal = 10.dp),
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                TrackArtworkThumb(artPath = playerState.artPath, sizeDp = 32)
-                Spacer(modifier = Modifier.width(8.dp))
+                TrackArtworkThumb(artPath = playerState.artPath, sizeDp = 40)
+                Spacer(modifier = Modifier.width(10.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = playerState.title,
-                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                        style = MaterialTheme.typography.labelLarge,
                         color = tokens.textPrimary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
                         text = playerState.artist,
-                        style = MaterialTheme.typography.labelSmall,
+                        style = MaterialTheme.typography.labelMedium,
                         color = tokens.textSecondary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
-                IconButton(onClick = onTogglePlayPause, modifier = Modifier.size(34.dp)) {
+                IconButton(onClick = onTogglePlayPause, modifier = Modifier.size(42.dp)) {
                     Icon(
                         imageVector = if (playerState.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                        contentDescription = tr("Пауза / Воспроизведение", "Play / Pause"),
-                        tint = tokens.accent,
-                        modifier = Modifier.size(20.dp)
+                        contentDescription = "Пауза / Воспроизведение",
+                        tint = tokens.accent
                     )
                 }
-                IconButton(onClick = onNext, modifier = Modifier.size(34.dp)) {
+                IconButton(onClick = onNext, modifier = Modifier.size(42.dp)) {
                     Icon(
                         imageVector = Icons.Rounded.SkipNext,
-                        contentDescription = tr("Следующий трек", "Next track"),
-                        tint = tokens.textPrimary,
-                        modifier = Modifier.size(20.dp)
+                        contentDescription = "Следующий трек",
+                        tint = tokens.textPrimary
                     )
                 }
                 IconButton(
                     onClick = onDismiss,
                     modifier = Modifier
-                        .size(34.dp)
+                        .size(42.dp)
                         .testTag("mini_player_close_button")
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Close,
-                        contentDescription = tr("Скрыть плеер", "Hide player"),
+                        contentDescription = "Скрыть плеер",
                         tint = tokens.textMuted,
-                        modifier = Modifier.size(16.dp)
+                        modifier = Modifier.size(18.dp)
                     )
                 }
             }
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(2.dp)
+                    .height(2.5.dp)
                     .background(Color.White.copy(alpha = 0.08f))
             ) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth(progress)
-                        .height(2.dp)
+                        .height(2.5.dp)
                         .background(
                             Brush.horizontalGradient(
                                 listOf(tokens.accent, tokens.atmosphere.preset.liquid3)

@@ -2,16 +2,13 @@ package com.example.feature.whatif
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -43,7 +40,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.DialogProperties
 import com.example.core.designsystem.EmptyStateCard
 import com.example.core.designsystem.GlassButton
 import com.example.core.designsystem.GlassCard
@@ -129,19 +125,11 @@ fun WhatIfScreen(
     var compareAId by remember(scenarios) { mutableLongStateOf(scenarios.firstOrNull()?.id ?: -1L) }
     var compareBId by remember(scenarios) { mutableLongStateOf(scenarios.getOrNull(1)?.id ?: scenarios.firstOrNull()?.id ?: -1L) }
 
-    BoxWithConstraints(
+    LazyColumn(
         modifier = modifier.fillMaxSize(),
-        contentAlignment = Alignment.TopCenter
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        val isWide = maxWidth >= 820.dp
-
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .widthIn(max = 1280.dp),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
         item(key = "whatif_header") {
             SectionHeader(
                 title = "What If",
@@ -282,8 +270,8 @@ fun WhatIfScreen(
                         }
                     }
 
-                    val moneyChartCard: @Composable (Modifier) -> Unit = { cardMod ->
-                        GlassCard(elevated = true, modifier = cardMod) {
+                    item(key = "whatif_money_chart") {
+                        GlassCard(elevated = true, modifier = Modifier.fillMaxWidth()) {
                             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Text(
                                     text = "Траектория капитала (₽)",
@@ -303,8 +291,8 @@ fun WhatIfScreen(
                         }
                     }
 
-                    val energyChartCard: @Composable (Modifier) -> Unit = { cardMod ->
-                        GlassCard(modifier = cardMod) {
+                    item(key = "whatif_energy_chart") {
+                        GlassCard(modifier = Modifier.fillMaxWidth()) {
                             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Text(
                                     text = "Энергия по месяцам (%)",
@@ -322,22 +310,6 @@ fun WhatIfScreen(
                                 )
                             }
                         }
-                    }
-
-                    if (isWide) {
-                        item(key = "whatif_wide_charts") {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(16.dp),
-                                verticalAlignment = Alignment.Top
-                            ) {
-                                moneyChartCard(Modifier.weight(1f))
-                                energyChartCard(Modifier.weight(1f))
-                            }
-                        }
-                    } else {
-                        item(key = "whatif_money_chart") { moneyChartCard(Modifier.fillMaxWidth()) }
-                        item(key = "whatif_energy_chart") { energyChartCard(Modifier.fillMaxWidth()) }
                     }
 
                     item(key = "whatif_tweaks") {
@@ -450,8 +422,8 @@ fun WhatIfScreen(
                         }
                     }
 
-                    val exactCalcCard: @Composable (Modifier) -> Unit = { cardMod ->
-                        GlassCard(modifier = cardMod) {
+                    item(key = "whatif_exact_calculations") {
+                        GlassCard(modifier = Modifier.fillMaxWidth()) {
                             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Text(
                                     text = "Точные расчёты",
@@ -469,8 +441,8 @@ fun WhatIfScreen(
                         }
                     }
 
-                    val assumptionsCard: @Composable (Modifier) -> Unit = { cardMod ->
-                        GlassCard(modifier = cardMod) {
+                    item(key = "whatif_user_assumptions") {
+                        GlassCard(modifier = Modifier.fillMaxWidth()) {
                             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Text(
                                     text = "Допущения пользователя",
@@ -486,22 +458,6 @@ fun WhatIfScreen(
                                 }
                             }
                         }
-                    }
-
-                    if (isWide) {
-                        item(key = "whatif_wide_details") {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(16.dp),
-                                verticalAlignment = Alignment.Top
-                            ) {
-                                exactCalcCard(Modifier.weight(1f))
-                                assumptionsCard(Modifier.weight(1f))
-                            }
-                        }
-                    } else {
-                        item(key = "whatif_exact_calculations") { exactCalcCard(Modifier.fillMaxWidth()) }
-                        item(key = "whatif_user_assumptions") { assumptionsCard(Modifier.fillMaxWidth()) }
                     }
                 }
 
@@ -529,9 +485,9 @@ fun WhatIfScreen(
                             )
                         }
                     } else {
-                        val branchCard: @Composable (WhatIfBranchEntity, Modifier) -> Unit = { br, cardMod ->
+                        items(activeBranches, key = { it.id }) { br ->
                             val status = simResult.branchStatuses[br.id]
-                            GlassCard(elevated = true, modifier = cardMod) {
+                            GlassCard(elevated = true, modifier = Modifier.fillMaxWidth()) {
                                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
@@ -608,24 +564,6 @@ fun WhatIfScreen(
                                         }
                                     }
                                 }
-                            }
-                        }
-
-                        if (isWide) {
-                            val chunkedBranches = activeBranches.chunked(2)
-                            items(chunkedBranches, key = { row -> "branch_row_${row.first().id}" }) { rowItems ->
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(16.dp),
-                                    verticalAlignment = Alignment.Top
-                                ) {
-                                    rowItems.forEach { br -> branchCard(br, Modifier.weight(1f)) }
-                                    if (rowItems.size == 1) Spacer(modifier = Modifier.weight(1f))
-                                }
-                            }
-                        } else {
-                            items(activeBranches, key = { it.id }) { br ->
-                                branchCard(br, Modifier.fillMaxWidth())
                             }
                         }
                     }
@@ -715,7 +653,6 @@ fun WhatIfScreen(
                 }
             }
         }
-        }
     }
 
     if (showScenarioDialog) {
@@ -736,10 +673,6 @@ fun WhatIfScreen(
     pendingDeleteScenario?.let { target ->
         AlertDialog(
             onDismissRequest = { pendingDeleteScenario = null },
-            properties = DialogProperties(usePlatformDefaultWidth = false),
-            modifier = Modifier
-                .fillMaxWidth(0.92f)
-                .widthIn(max = 520.dp),
             title = { Text("Удалить сценарий?") },
             text = { Text("Сценарий «${target.title}» и все его ветки будут удалены.") },
             confirmButton = {

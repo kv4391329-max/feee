@@ -44,14 +44,14 @@ object WidgetUpdater {
         if (Build.VERSION.SDK_INT < 35) return
         val mgr = context.getSystemService(AppWidgetManager::class.java) ?: return
         val entries = listOf(
-            FocusWidgetReceiver::class.java to Pair("ФОКУС СЕГОДНЯ", "Войти в фокус"),
-            QuickIdeaWidgetReceiver::class.java to Pair("ХРОНОЛОГИЯ", "Mind Telegram"),
+            FocusWidgetReceiver::class.java to Pair("FOCUS СЕГОДНЯ", "Войти в фокус"),
+            QuickIdeaWidgetReceiver::class.java to Pair("MY TIMELINE", "Mind Telegram"),
             TodayHabitsWidgetReceiver::class.java to Pair("НАПОМИНАНИЯ", "Задачи и ритм"),
             ActiveChallengeWidgetReceiver::class.java to Pair("ВЫЗОВ ДНЯ", "День N из M"),
-            MiniPlayerWidgetReceiver::class.java to Pair("МУЗЫКА", "Мини-плеер"),
+            MiniPlayerWidgetReceiver::class.java to Pair("МУЗЫКА", "Мини-плеер Media3"),
             ProjectsWidgetReceiver::class.java to Pair("ПРОЕКТЫ", "Сроки и прогресс"),
             QuickExpenseWidgetReceiver::class.java to Pair("БАЛАНС", "Быстрый расход"),
-            DailyThoughtWidgetReceiver::class.java to Pair("МЫСЛЬ ДНЯ", "Цитата дня"),
+            DailyThoughtWidgetReceiver::class.java to Pair("DAILY THOUGHT", "Мысль дня"),
             WeeklyActivityWidgetReceiver::class.java to Pair("АКТИВНОСТЬ", "7 дней фокуса")
         )
         entries.forEach { (cls, labels) ->

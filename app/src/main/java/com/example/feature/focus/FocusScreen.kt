@@ -13,7 +13,6 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -97,57 +96,36 @@ fun FocusScreen(
         formatStopwatch(focusState.elapsedSeconds)
     }
 
-    BoxWithConstraints(
+    Box(
         modifier = Modifier
             .fillMaxSize()
             .windowInsetsPadding(WindowInsets.safeDrawing)
             .padding(horizontal = 24.dp, vertical = 20.dp)
     ) {
-        val isWide = maxWidth >= 820.dp
-        val timerFontSize = when {
-            isWide && focusState.elapsedSeconds >= 3600L -> 64.sp
-            isWide -> 88.sp
-            focusState.elapsedSeconds >= 3600L -> 54.sp
-            else -> 72.sp
-        }
-
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .widthIn(max = if (isWide) 960.dp else 600.dp)
+                .widthIn(max = 600.dp)
                 .align(Alignment.Center),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.SpaceBetween
         ) {
             Spacer(modifier = Modifier.height(16.dp))
 
-            // Unobstructed bold tabular stopwatch + optional quiet DND indicator
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Text(
-                    text = formattedTimer,
-                    style = MaterialTheme.typography.displayLarge.copy(
-                        fontFamily = MonoTabularFontFamily,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = timerFontSize,
-                        letterSpacing = (-1.5).sp,
-                        fontFeatureSettings = "tnum"
-                    ),
-                    color = tokens.textPrimary,
-                    maxLines = 1,
-                    modifier = Modifier.testTag("focus_stopwatch_text")
-                )
-                if (focusState.doNotDisturbActive) {
-                    Text(
-                        text = "Не беспокоить · уведомления отключены",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = tokens.textMuted,
-                        modifier = Modifier.testTag("focus_dnd_indicator")
-                    )
-                }
-            }
+            // Unobstructed bold tabular stopwatch
+            Text(
+                text = formattedTimer,
+                style = MaterialTheme.typography.displayLarge.copy(
+                    fontFamily = MonoTabularFontFamily,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = if (focusState.elapsedSeconds >= 3600L) 54.sp else 72.sp,
+                    letterSpacing = (-1.5).sp,
+                    fontFeatureSettings = "tnum"
+                ),
+                color = tokens.textPrimary,
+                maxLines = 1,
+                modifier = Modifier.testTag("focus_stopwatch_text")
+            )
 
             // Bottom zone: compact floating music drawer + ONLY TWO BUTTONS
             Column(
@@ -165,16 +143,13 @@ fun FocusScreen(
                         musicLibrary = musicLibrary,
                         musicController = musicController,
                         onPlayPlaylist = onPlayPlaylist,
-                        onPlayAll = onPlayAll,
-                        modifier = Modifier.widthIn(max = 680.dp)
+                        onPlayAll = onPlayAll
                     )
                 }
 
                 // ONLY TWO BUTTONS: "Стоп" and "Музыка"
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .widthIn(max = 520.dp),
+                    modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterHorizontally),
                     verticalAlignment = Alignment.CenterVertically
                 ) {

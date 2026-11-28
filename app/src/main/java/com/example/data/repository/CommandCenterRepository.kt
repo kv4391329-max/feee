@@ -1,18 +1,13 @@
 package com.example.data.repository
 
-import androidx.room.withTransaction
 import com.example.core.model.ArchiveItemType
 import com.example.core.model.ArchiveTimelineItem
 import com.example.data.local.AppDatabase
 import com.example.data.local.AssetItemEntity
 import com.example.data.local.AudioTrackEntity
-import com.example.data.local.BadHabitEntity
-import com.example.data.local.BadHabitLogEntity
 import com.example.data.local.BookEntity
 import com.example.data.local.ChallengeDayEntity
 import com.example.data.local.ChallengeEntity
-import com.example.data.local.DailyActivityEntity
-import com.example.data.local.DailySleepEntity
 import com.example.data.local.FinanceTransactionEntity
 import com.example.data.local.FocusSessionEntity
 import com.example.data.local.HabitEntity
@@ -82,10 +77,6 @@ class CommandCenterRepository(private val db: AppDatabase) {
     val ideas: Flow<List<IdeaEntity>> = ideaDao.observeAll()
     val ideaCategories: Flow<List<IdeaCategoryEntity>> = ideaCategoryDao.observeAll()
     val weightEntries: Flow<List<WeightEntryEntity>> = healthDao.observeWeightEntries()
-    val badHabits: Flow<List<BadHabitEntity>> = healthDao.observeBadHabits()
-    val badHabitLogs: Flow<List<BadHabitLogEntity>> = healthDao.observeBadHabitLogs()
-    val dailyActivities: Flow<List<DailyActivityEntity>> = healthDao.observeDailyActivities()
-    val dailySleeps: Flow<List<DailySleepEntity>> = healthDao.observeDailySleeps()
     val knowledgeNotes: Flow<List<KnowledgeNoteEntity>> = knowledgeDao.observeAll()
     val books: Flow<List<BookEntity>> = libraryDao.observeBooks()
     val wishlist: Flow<List<WishlistItemEntity>> = libraryDao.observeWishlist()
@@ -220,91 +211,13 @@ class CommandCenterRepository(private val db: AppDatabase) {
         ideaDao.renameCategoryInIdeas(category.name, "Без категории")
     }
 
-    // Data / Health tracking
+    // Health (Weight tracking)
     suspend fun upsertWeightEntry(entry: WeightEntryEntity): Long = healthDao.upsertWeight(entry)
     suspend fun deleteWeightEntry(entry: WeightEntryEntity) = healthDao.deleteWeight(entry)
-
-    suspend fun upsertBadHabit(habit: BadHabitEntity): Long = healthDao.upsertBadHabit(habit)
-    suspend fun deleteBadHabit(habit: BadHabitEntity) = healthDao.deleteBadHabit(habit)
-    suspend fun setBadHabitDayStatus(habitId: Long, epochDay: Long, relapsed: Boolean, note: String = "") {
-        healthDao.upsertBadHabitLog(
-            BadHabitLogEntity(
-                habitId = habitId,
-                epochDay = epochDay,
-                relapsed = relapsed,
-                note = note
-            )
-        )
-    }
-    suspend fun clearBadHabitDayLog(habitId: Long, epochDay: Long) = healthDao.deleteBadHabitLog(habitId, epochDay)
-
-    suspend fun upsertDailyActivity(entry: DailyActivityEntity): Long = healthDao.upsertDailyActivity(entry)
-    suspend fun deleteDailyActivity(entry: DailyActivityEntity) = healthDao.deleteDailyActivity(entry)
-
-    suspend fun upsertDailySleep(entry: DailySleepEntity): Long = healthDao.upsertDailySleep(entry)
-    suspend fun deleteDailySleep(entry: DailySleepEntity) = healthDao.deleteDailySleep(entry)
 
     // Knowledge Base with [[Wikilinks]] & backlinks
     suspend fun upsertKnowledgeNote(note: KnowledgeNoteEntity): Long = knowledgeDao.upsert(note)
     suspend fun deleteKnowledgeNote(note: KnowledgeNoteEntity) = knowledgeDao.delete(note)
-
-    suspend fun mergeKnowledgeNotes(firstId: Long, secondId: Long): KnowledgeNoteEntity? {
-        if (firstId == secondId) return null
-        return db.withTransaction {
-            val all = knowledgeDao.getAllOnce()
-            val first = all.find { it.id == firstId } ?: return@withTransaction null
-            val second = all.find { it.id == secondId } ?: return@withTransaction null
-
-            val lenFirst = first.title.length + first.content.length + first.sources.length
-            val lenSecond = second.title.length + second.content.length + second.sources.length
-            val (larger, smaller) = if (lenFirst >= lenSecond) first to second else second to first
-
-            val mergedContent = buildString {
-                val mainTrimmed = larger.content.trimEnd()
-                val minorTrimmed = smaller.content.trim()
-                if (mainTrimmed.isNotEmpty() && minorTrimmed.isNotEmpty()) {
-                    append(mainTrimmed)
-                    append("\n")
-                    append(minorTrimmed)
-                } else if (mainTrimmed.isNotEmpty()) {
-                    append(mainTrimmed)
-                } else {
-                    append(minorTrimmed)
-                }
-            }
-
-            val mergedSources = listOf(larger.sources.trim(), smaller.sources.trim())
-                .filter { it.isNotEmpty() }
-                .distinct()
-                .joinToString("\n")
-
-            val updatedLarger = larger.copy(
-                content = mergedContent,
-                sources = mergedSources,
-                updatedAtMillis = System.currentTimeMillis()
-            )
-            knowledgeDao.upsert(updatedLarger)
-
-            // Re-point [[smaller.title]] wikilinks in remaining notes toward larger.title
-            val escapedMinorTitle = Regex.escape(smaller.title.trim())
-            if (escapedMinorTitle.isNotEmpty() && !smaller.title.equals(larger.title, ignoreCase = true)) {
-                val linkPattern = Regex("\\[\\[\\s*$escapedMinorTitle\\s*]]", RegexOption.IGNORE_CASE)
-                all.forEach { other ->
-                    if (other.id != smaller.id && other.id != updatedLarger.id && linkPattern.containsMatchIn(other.content)) {
-                        knowledgeDao.upsert(
-                            other.copy(
-                                content = linkPattern.replace(other.content, "[[${updatedLarger.title}]]"),
-                                updatedAtMillis = System.currentTimeMillis()
-                            )
-                        )
-                    }
-                }
-            }
-
-            knowledgeDao.delete(smaller)
-            updatedLarger
-        }
-    }
 
     fun buildKnowledgeGraph(notes: List<KnowledgeNoteEntity>): KnowledgeLinkGraph {
         val byTitleLower = notes.associateBy { it.title.trim().lowercase() }
@@ -396,14 +309,14 @@ class CommandCenterRepository(private val db: AppDatabase) {
 
     // Reminders / To-Do List
     suspend fun upsertReminder(reminder: ReminderEntity): Long = reminderDao.upsert(reminder)
-    suspend fun toggleReminderDone(reminder: ReminderEntity): ReminderEntity {
+    suspend fun toggleReminderDone(reminder: ReminderEntity) {
         val nextDone = !reminder.isDone
-        val updated = reminder.copy(
-            isDone = nextDone,
-            completedAtMillis = if (nextDone) System.currentTimeMillis() else null
+        reminderDao.upsert(
+            reminder.copy(
+                isDone = nextDone,
+                completedAtMillis = if (nextDone) System.currentTimeMillis() else null
+            )
         )
-        reminderDao.upsert(updated)
-        return updated
     }
     suspend fun deleteReminder(reminder: ReminderEntity) = reminderDao.delete(reminder)
 

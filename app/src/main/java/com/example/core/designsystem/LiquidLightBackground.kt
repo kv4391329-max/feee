@@ -37,11 +37,14 @@ import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
+import coil.compose.AsyncImage
 import com.example.core.model.AtmosphereConfig
+import com.example.data.local.LocalMediaStorage
 import com.example.data.music.AudioReactiveMonitor
 import kotlin.math.cos
 import kotlin.math.exp
@@ -74,7 +77,6 @@ uniform float uAudioLevel;
 uniform float uAudioBass;
 uniform float uAudioBeat;
 uniform float2 uGyro;
-uniform float2 uMusicCenter;
 uniform float4 uBaseColor;
 uniform float4 uColor1;
 uniform float4 uColor2;
@@ -150,17 +152,17 @@ half4 main(float2 fragCoord) {
     float g3 = exp(-d3 * d3 * (spread * 1.15));
 
     // Sharpen lobes in Focus mode for high black-to-light contrast (no uniform washout)
-    float fg1 = mix(g1, pow(smoothstep(0.06, 0.95, g1), 1.45), uFocus);
-    float fg2 = mix(g2, pow(smoothstep(0.06, 0.95, g2), 1.45), uFocus);
-    float fg3 = mix(g3, pow(smoothstep(0.08, 0.96, g3), 1.55), uFocus);
+    float fg1 = mix(g1, pow(max(smoothstep(0.06, 0.95, g1), 0.0001), 1.45), uFocus);
+    float fg2 = mix(g2, pow(max(smoothstep(0.06, 0.95, g2), 0.0001), 1.45), uFocus);
+    float fg3 = mix(g3, pow(max(smoothstep(0.08, 0.96, g3), 0.0001), 1.55), uFocus);
 
     float3 vc1 = mix(uColor1.rgb, contrastBoost(uColor1.rgb, 1.45), max(uAmoled, uFocus));
     float3 vc2 = mix(uColor2.rgb, contrastBoost(uColor2.rgb, 1.40), max(uAmoled, uFocus));
     float3 vc3 = mix(uColor3.rgb, contrastBoost(uColor3.rgb, 1.55), max(uAmoled, uFocus));
 
-    // Focus VU-synced glow scaled cleanly (-50% softer flashes and gradient)
-    float vuEnergy = clamp(uAudioLevel * 0.65 + uAudioBass * 0.55 + uAudioBeat * 0.45, 0.0, 1.3);
-    float focusFlashFactor = 1.0 + uMusicPlaying * (0.10 + vuEnergy * (0.18 + uFocusFlashBoost * 0.70));
+    // Focus VU-synced flashes controlled directly by focusFlashBoostPercent (0.0 .. 2.0)
+    float vuEnergy = clamp(uAudioLevel * 0.65 + uAudioBass * 0.55 + uAudioBeat * 0.85, 0.0, 1.5);
+    float focusFlashFactor = 1.0 + uMusicPlaying * (0.20 + vuEnergy * (0.35 + uFocusFlashBoost * 1.35));
     float normalIntensityGain = uIntensity * mix(1.0, 0.86, uAmoled);
     float focusIntensityGain = max(0.0, uFocusBrightness) * 1.35 * focusFlashFactor;
     float effectiveGain = mix(normalIntensityGain, focusIntensityGain, uFocus);
@@ -170,12 +172,12 @@ half4 main(float2 fragCoord) {
     standardOrFocus += vc1 * fg1 * 0.66;
     standardOrFocus += vc3 * fg3 * (0.58 + max(uAmoled, uFocus) * 0.28);
     if (uFocus > 0.01) {
-        // High-contrast sculpted ribbon rather than flat full-screen tint (-50% softer)
+        // High-contrast sculpted ribbon rather than flat full-screen tint
         float ridge = 0.5 + 0.5 * sin((warpedUv.x * 1.7 + warpedUv.y * 1.3) * 3.14159 + uTime * 0.72);
         float sharpRibbon = pow(smoothstep(0.32, 0.96, ridge), 2.4);
         float maskSum = clamp(fg1 + fg2 + fg3, 0.0, 1.0);
         float3 ribbonLight = mix(vc1, vividLuminous(vc3), sharpRibbon);
-        standardOrFocus += ribbonLight * sharpRibbon * maskSum * (0.16 + vuEnergy * uFocusFlashBoost * 0.30) * uFocus;
+        standardOrFocus += ribbonLight * sharpRibbon * maskSum * (0.32 + vuEnergy * uFocusFlashBoost * 0.55) * uFocus;
     }
     standardOrFocus *= effectiveGain;
     // Deepen black pockets in Focus mode for true AMOLED contrast
@@ -183,41 +185,45 @@ half4 main(float2 fragCoord) {
         standardOrFocus = max(standardOrFocus - float3(0.026 * uFocus), float3(0.0));
     }
 
-    // 2. Music mode: smooth chaotic organic light radiating gently from center (no beat strobe flashes)
-    float2 musicCenter = uMusicCenter + uGyro * 0.035;
-    float2 centeredDelta = (uv - musicCenter) * float2(aspect, 1.0);
-    float dc = length(centeredDelta);
+    // 2. Music mode: concentrated strictly in the CENTER with sharp gradient & beat flashes
+    float2 musicCenter = float2(0.5, 0.42) + uGyro * 0.035;
+    float dc = length((uv - musicCenter) * float2(aspect, 1.0));
     float angle = atan(uv.y - musicCenter.y, (uv.x - musicCenter.x) * aspect);
 
     float mReact = uMusicReactivity * uMusicPlaying;
+    float mBeat = pow(max(clamp(uAudioBeat, 0.0, 1.0), 0.0001), 0.70) * mReact;
     float mBass = clamp(uAudioBass, 0.0, 1.0) * mReact;
     float mLevel = clamp(uAudioLevel, 0.0, 1.0) * mReact;
-    float smoothMotion = mLevel * 0.28 + mBass * 0.22;
 
-    // Multi-frequency incommensurable chaos fields radiating outward from center
-    float chaosWarpA = sin(angle * 2.0 + uTime * 0.63 + dc * 4.5) * 0.5
-        + cos(angle * 3.0 - uTime * 0.89 + sin(dc * 6.0 - uTime * 0.47)) * 0.5;
-    float chaosWarpB = cos(angle * 4.0 - uTime * 0.51 + dc * 3.8) * 0.5
-        + sin(angle * 1.0 + uTime * 1.07 - cos(dc * 5.2 + uTime * 0.37)) * 0.5;
-    float radialDrift = dc * (1.0 + 0.14 * chaosWarpA - 0.10 * chaosWarpB);
+    float mSharpExp = mix(1.35, 4.4, uMusicSharpness);
+    float centerRadius = 0.35 + mBass * 0.14 + mBeat * 0.09;
+    float coreFalloff = exp(-pow(max(dc / max(centerRadius, 0.08), 0.0001), mSharpExp) * 2.1);
 
-    float softSpread = mix(1.05, 2.35, uMusicSharpness);
-    float auraRadius = 0.42 + smoothMotion * 0.09 + 0.04 * sin(uTime * 0.73);
-    float coreGlow = exp(-pow(radialDrift / max(auraRadius, 0.12), 1.45) * softSpread);
-    float outerHalo = exp(-pow(dc / (auraRadius * 1.55), 1.25) * 1.35) * (0.42 + 0.18 * (0.5 + 0.5 * chaosWarpB));
+    float rayWave = 0.5 + 0.5 * cos(angle * 3.0 + uTime * 1.45 + mBass * 1.6);
+    float sharpRay = pow(max(rayWave, 0.0001), mix(1.2, 4.2, uMusicSharpness));
+    float rayWave2 = 0.5 + 0.5 * sin(angle * 2.0 - uTime * 1.05);
+    float sharpRay2 = pow(max(rayWave2, 0.0001), mix(1.2, 3.6, uMusicSharpness));
 
-    float blendA = smoothstep(-0.75, 0.75, chaosWarpA);
-    float blendB = smoothstep(-0.75, 0.75, chaosWarpB);
+    float centerFlash = exp(-dc * mix(4.0, 8.2, uMusicSharpness)) * (0.28 + mBeat * 1.95 + mBass * 0.68);
+    float ringRadius = 0.13 + (1.0 - clamp(uAudioBeat, 0.0, 1.0)) * 0.19 + mBass * 0.07;
+    float ringSharp = mix(12.0, 30.0, uMusicSharpness);
+    float beatRing = exp(-pow((dc - ringRadius) * ringSharp, 2.0)) * (mBeat * 1.60 + mBass * 0.25);
+
+    float centerFocusMask = smoothstep(0.72, 0.08, dc);
 
     float3 mvc1 = vividLuminous(uColor1.rgb);
     float3 mvc2 = vividLuminous(uColor2.rgb);
     float3 mvc3 = vividLuminous(uColor3.rgb);
-    float3 chaoticColor = mix(mix(mvc1, mvc2, blendA), mvc3, 0.35 + 0.55 * blendB);
-    float3 warmCore = mix(chaoticColor, mix(mvc3, float3(1.0), 0.18), 0.35 * coreGlow);
+    float3 brightTint = mix(mvc3 * 1.35, mix(mvc3, float3(1.0), 0.45) * 1.5, clamp(uIntensity, 0.0, 1.0));
+    float3 darkMoodTint = mix(mvc1 * 1.25, mvc3 * 1.48, 0.72);
+    float3 musicFlashColor = mix(brightTint, darkMoodTint, uAmoled * 0.78);
+    float3 musicBodyColor = mix(mix(mvc1, mvc2, sharpRay2), mvc3, sharpRay);
 
-    float centerFocusMask = smoothstep(0.92, 0.04, dc);
-    float musicBrightGain = mix(0.88, 0.72, uAmoled) * (0.36 + uIntensity * 0.72) * (1.0 + smoothMotion * 0.32);
-    float3 musicAmbient = (warmCore * coreGlow * 0.78 + chaoticColor * outerHalo * 0.46) * centerFocusMask * musicBrightGain;
+    float musicBrightBoost = mix(1.18, 0.94, uAmoled) * (0.42 + uIntensity * 0.98);
+    float3 musicAmbient = (
+        musicBodyColor * coreFalloff * (0.58 + mLevel * 0.65 + mBass * 0.42) +
+        musicFlashColor * (centerFlash + beatRing)
+    ) * centerFocusMask * musicBrightBoost;
 
     float musicWeight = uMusic * (1.0 - uFocus);
     float3 ambient = mix(standardOrFocus, musicAmbient, musicWeight);
@@ -234,7 +240,7 @@ half4 main(float2 fragCoord) {
         touchLight += touchPulse(uv, uTouch2, aspect, vc1, vc3);
         touchLight += touchPulse(uv, uTouch3, aspect, vc1, vc3);
         touchLight += touchPulse(uv, uTouch4, aspect, vc1, vc3);
-        col += touchLight * uTouchIntensity * mix(1.0, 0.25, uFocus);
+        col += touchLight * uTouchIntensity * mix(1.0, 0.50, uFocus);
     }
 
     return half4(clamp(col, 0.0, 1.0), 1.0);
@@ -248,7 +254,6 @@ fun LiquidLightBackground(
     focusGradientBrightness: Float = 0.15f,
     focusFlashBoostPercent: Int = 50,
     isMusicMode: Boolean = false,
-    musicGlowCenter: Offset = Offset(0.5f, 0.43f),
     isGraphScreen: Boolean = false,
     isPlayingMusic: Boolean = false,
     musicVolume: Float = 1f,
@@ -271,7 +276,8 @@ fun LiquidLightBackground(
         }.getOrDefault(false)
     }
 
-    val shouldAnimate = !systemAnimationsDisabled &&
+    val shouldAnimate = atmosphere.animationsEnabled &&
+        !systemAnimationsDisabled &&
         (powerManager?.isPowerSaveMode != true)
 
     val activePreset = when {
@@ -285,9 +291,17 @@ fun LiquidLightBackground(
         else -> atmosphere.effectiveAccent
     }
     val effectiveAmoled = when {
-        isFocusMode -> atmosphere.focusAmoledBlack
-        isMusicMode -> atmosphere.musicAmoledBlack
-        else -> false
+        isFocusMode -> atmosphere.focusAmoledBlack || atmosphere.amoledBlackEnabled
+        isMusicMode -> atmosphere.musicAmoledBlack || atmosphere.amoledBlackEnabled
+        else -> atmosphere.amoledBlackEnabled
+    }
+    val activeBgImageUri = when {
+        isFocusMode -> atmosphere.focusBgImageUri
+        isMusicMode -> atmosphere.musicBgImageUri ?: atmosphere.backgroundImageUri
+        else -> atmosphere.backgroundImageUri
+    }
+    val bgImageModel = remember(activeBgImageUri) {
+        LocalMediaStorage.toCoilModel(context, activeBgImageUri)
     }
 
     val focusFactor = animateFloatAsState(
@@ -435,7 +449,8 @@ fun LiquidLightBackground(
         }
     }
 
-    val allowFlashes = atmosphere.touchReactionEnabled
+    val allowFlashes = atmosphere.touchReactionEnabled &&
+        (!isGraphScreen || atmosphere.graphTouchFlashesEnabled)
 
     LaunchedEffect(allowFlashes) {
         if (!allowFlashes) {
@@ -449,39 +464,40 @@ fun LiquidLightBackground(
 
     val touchModifier = if (allowFlashes) {
         Modifier.pointerInput(allowFlashes) {
-            var downPos: Offset? = null
-            var movedDuringPress = false
-            val slopPx = 18f
+            var lastSpawnPos: Offset? = null
+            var gestureFlashesCount = 0
             awaitPointerEventScope {
                 while (true) {
                     val event = awaitPointerEvent()
                     val w = size.width.toFloat().coerceAtLeast(1f)
                     val h = size.height.toFloat().coerceAtLeast(1f)
+                    val pressedChange = event.changes.firstOrNull { it.pressed }
 
                     when (event.type) {
                         PointerEventType.Press -> {
-                            val first = event.changes.firstOrNull { it.pressed }
-                            if (first != null) {
-                                downPos = first.position
-                                movedDuringPress = false
+                            if (pressedChange != null) {
+                                lastSpawnPos = pressedChange.position
+                                gestureFlashesCount = 1
+                                val nx = (pressedChange.position.x / w).coerceIn(0f, 1f)
+                                val ny = (pressedChange.position.y / h).coerceIn(0f, 1f)
+                                val slot = ripples[nextRippleIndex.intValue % 5]
+                                slot.x = nx
+                                slot.y = ny
+                                slot.ageSeconds = 0f
+                                slot.active = true
+                                nextRippleIndex.intValue = (nextRippleIndex.intValue + 1) % 5
+                                rippleDrawTick.intValue = rippleDrawTick.intValue + 1
                             }
                         }
                         PointerEventType.Move -> {
-                            val start = downPos
-                            val cur = event.changes.firstOrNull { it.pressed }?.position
-                                ?: event.changes.firstOrNull()?.position
-                            if (start != null && cur != null && (cur - start).getDistance() > slopPx) {
-                                movedDuringPress = true
-                            }
-                        }
-                        PointerEventType.Release -> {
-                            val allReleased = event.changes.none { it.pressed }
-                            val start = downPos
-                            if (allReleased && start != null && !movedDuringPress) {
-                                val releasePos = event.changes.firstOrNull()?.position ?: start
-                                if ((releasePos - start).getDistance() <= slopPx) {
-                                    val nx = (releasePos.x / w).coerceIn(0f, 1f)
-                                    val ny = (releasePos.y / h).coerceIn(0f, 1f)
+                            if (pressedChange != null && gestureFlashesCount == 1) {
+                                val prev = lastSpawnPos
+                                val dist = if (prev != null) (pressedChange.position - prev).getDistance() else 0f
+                                if (dist >= 140f) {
+                                    lastSpawnPos = pressedChange.position
+                                    gestureFlashesCount = 2
+                                    val nx = (pressedChange.position.x / w).coerceIn(0f, 1f)
+                                    val ny = (pressedChange.position.y / h).coerceIn(0f, 1f)
                                     val slot = ripples[nextRippleIndex.intValue % 5]
                                     slot.x = nx
                                     slot.y = ny
@@ -491,9 +507,11 @@ fun LiquidLightBackground(
                                     rippleDrawTick.intValue = rippleDrawTick.intValue + 1
                                 }
                             }
-                            if (allReleased) {
-                                downPos = null
-                                movedDuringPress = false
+                        }
+                        PointerEventType.Release -> {
+                            if (event.changes.none { it.pressed }) {
+                                gestureFlashesCount = 0
+                                lastSpawnPos = null
                             }
                         }
                         else -> Unit
@@ -508,17 +526,17 @@ fun LiquidLightBackground(
     val normalOrMusicIntensity = if (isMusicMode) {
         if (atmosphere.musicGradientEnabled) atmosphere.musicGradientIntensity.coerceIn(0.05f, 1.0f) else 0f
     } else {
-        atmosphere.fluidIntensity.coerceIn(0.05f, 1.0f) * 0.5f
+        atmosphere.fluidIntensity.coerceIn(0.05f, 1.0f)
     }
 
-    // Focus gradient & flash settings scaled to 50% so 15% setting renders at half the previous brightness
+    // Restored Focus gradient brightness mapping: default 0.15 => 0.132 (~3.1x brighter than legacy 0.042)
     val effectiveFocusGain = if (atmosphere.focusGradientEnabled) {
-        (focusGradientBrightness.coerceIn(0.05f, 1.0f) * 0.44f)
+        (focusGradientBrightness.coerceIn(0.05f, 1.0f) * 0.88f)
     } else 0f
 
     val touchIntensity = if (allowFlashes) atmosphere.touchFlashIntensity.coerceIn(0.05f, 1.0f) else 0f
 
-    val focusFlashBoostFactor = (focusFlashBoostPercent.coerceIn(0, 200) / 100f) * 0.5f
+    val focusFlashBoostFactor = (focusFlashBoostPercent.coerceIn(0, 200) / 100f)
 
     Box(
         modifier = modifier
@@ -526,15 +544,24 @@ fun LiquidLightBackground(
             .background(animatedBaseBg.value)
             .then(touchModifier)
     ) {
-        val shaderAlpha = 1f
-        val runtimeShader = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && shouldAnimate) {
-            remember { runCatching { RuntimeShader(AMBIENT_LIGHT_AGSL) }.getOrNull() }
-        } else {
-            null
+        if (bgImageModel != null) {
+            val imgAlpha = when {
+                isFocusMode -> 0.18f
+                isMusicMode -> 0.34f
+                else -> 0.24f
+            }
+            AsyncImage(
+                model = bgImageModel,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                alpha = imgAlpha,
+                modifier = Modifier.fillMaxSize()
+            )
         }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && shouldAnimate && runtimeShader != null) {
+
+        val shaderAlpha = if (bgImageModel == null) 1f else if (isFocusMode) 0.82f else 0.76f
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && shouldAnimate) {
             AmbientShaderLayer(
-                shader = runtimeShader,
                 timeState = timeSecondsState,
                 intensity = normalOrMusicIntensity,
                 touchIntensity = touchIntensity,
@@ -551,7 +578,6 @@ fun LiquidLightBackground(
                 audioBeatState = audioBeatState,
                 gyroXState = gyroXState,
                 gyroYState = gyroYState,
-                musicGlowCenter = musicGlowCenter,
                 baseBgState = animatedBaseBg,
                 c1State = animatedC1,
                 c2State = animatedC2,
@@ -579,7 +605,6 @@ fun LiquidLightBackground(
                 audioBeatState = audioBeatState,
                 gyroXState = gyroXState,
                 gyroYState = gyroYState,
-                musicGlowCenter = musicGlowCenter,
                 baseBgState = animatedBaseBg,
                 c1State = animatedC1,
                 c2State = animatedC2,
@@ -597,7 +622,6 @@ fun LiquidLightBackground(
 @RequiresApi(Build.VERSION_CODES.TIRAMISU)
 @Composable
 private fun AmbientShaderLayer(
-    shader: RuntimeShader,
     timeState: State<Float>,
     intensity: Float,
     touchIntensity: Float,
@@ -614,7 +638,6 @@ private fun AmbientShaderLayer(
     audioBeatState: State<Float>,
     gyroXState: State<Float>,
     gyroYState: State<Float>,
-    musicGlowCenter: Offset,
     baseBgState: State<Color>,
     c1State: State<Color>,
     c2State: State<Color>,
@@ -623,7 +646,37 @@ private fun AmbientShaderLayer(
     rippleTick: State<Int>,
     alpha: Float
 ) {
-    val brush = remember(shader) { ShaderBrush(shader) }
+    val shader = remember { runCatching { RuntimeShader(AMBIENT_LIGHT_AGSL) }.getOrNull() }
+    val brush = remember(shader) { shader?.let { ShaderBrush(it) } }
+    if (shader == null || brush == null) {
+        AmbientCanvasLayer(
+            shouldAnimate = true,
+            timeState = timeState,
+            intensity = intensity,
+            touchIntensity = touchIntensity,
+            amoledFactorState = amoledFlag,
+            focusFactorState = focusFlag,
+            focusBrightness = focusBrightness,
+            focusFlashBoost = focusFlashBoost,
+            musicFactorState = musicFlag,
+            musicSharpness = musicSharpness,
+            musicReactivity = musicReactivity,
+            musicPlayingFactorState = musicPlayingFlag,
+            audioLevelState = audioLevelState,
+            audioBassState = audioBassState,
+            audioBeatState = audioBeatState,
+            gyroXState = gyroXState,
+            gyroYState = gyroYState,
+            baseBgState = baseBgState,
+            c1State = c1State,
+            c2State = c2State,
+            c3State = c3State,
+            ripples = ripples,
+            rippleTick = rippleTick,
+            alpha = alpha
+        )
+        return
+    }
 
     Canvas(modifier = Modifier.fillMaxSize()) {
         val baseBg = baseBgState.value
@@ -649,7 +702,6 @@ private fun AmbientShaderLayer(
         shader.setFloatUniform("uAudioBass", audioBassState.value)
         shader.setFloatUniform("uAudioBeat", audioBeatState.value)
         shader.setFloatUniform("uGyro", gyroXState.value, gyroYState.value)
-        shader.setFloatUniform("uMusicCenter", musicGlowCenter.x.coerceIn(0.05f, 0.95f), musicGlowCenter.y.coerceIn(0.05f, 0.95f))
         shader.setFloatUniform("uBaseColor", baseBg.red, baseBg.green, baseBg.blue, 1f)
         shader.setFloatUniform("uColor1", c1.red, c1.green, c1.blue, 1f)
         shader.setFloatUniform("uColor2", c2.red, c2.green, c2.blue, 1f)
@@ -702,7 +754,6 @@ private fun AmbientCanvasLayer(
     audioBeatState: State<Float>,
     gyroXState: State<Float>,
     gyroYState: State<Float>,
-    musicGlowCenter: Offset,
     baseBgState: State<Color>,
     c1State: State<Color>,
     c2State: State<Color>,
@@ -738,52 +789,41 @@ private fun AmbientCanvasLayer(
             val vc1 = vividBoostColor(c1)
             val vc2 = vividBoostColor(c2)
             val vc3 = vividBoostColor(c3)
-            val baseCenter = Offset(
-                w * (musicGlowCenter.x.coerceIn(0.05f, 0.95f) + gyroX * 0.03f),
-                h * (musicGlowCenter.y.coerceIn(0.05f, 0.95f) + gyroY * 0.03f)
-            )
+            val center = Offset(w * (0.50f + gyroX * 0.03f), h * (0.42f + gyroY * 0.03f))
             val react = musicReactivity * musicPlayingFactor
-            val vuScale = (audioLevel * 0.26f + audioBass * 0.20f) * react
-
-            val lobe1Center = Offset(
-                baseCenter.x + w * 0.06f * sin(time * 0.53f),
-                baseCenter.y + h * 0.05f * cos(time * 0.71f)
-            )
-            val lobe2Center = Offset(
-                baseCenter.x + w * 0.07f * cos(time * 0.47f + 1.1f),
-                baseCenter.y + h * 0.06f * sin(time * 0.83f - 0.7f)
-            )
-            val radiusScale = 0.40f + (1f - musicSharpness) * 0.16f + vuScale * 0.08f
+            val beatHit = audioBeat.pow(0.70f) * react
+            val bassHit = audioBass * react
+            val vuScale = (audioLevel * 0.7f + bassHit * 0.3f) * react
+            val radiusScale = 0.34f + (1f - musicSharpness) * 0.14f + vuScale * 0.12f + beatHit * 0.08f
             val mainRadius = (dim * radiusScale).coerceAtLeast(1f)
-            val secondaryRadius = (mainRadius * 0.84f).coerceAtLeast(1f)
-            val coreAlpha = ((0.22f + intensity * 0.40f + vuScale * 0.16f) * alpha).coerceIn(0f, 0.85f)
+            val coreAlpha = ((0.32f + intensity * 0.52f + vuScale * 0.32f + beatHit * 0.45f) * alpha).coerceIn(0f, 1f)
+            val midStop = (0.35f + (1f - musicSharpness) * 0.25f).coerceIn(0.25f, 0.7f)
 
-            drawCircle(
-                brush = Brush.radialGradient(
-                    0.0f to vc1.copy(alpha = (coreAlpha * 0.72f).coerceIn(0f, 1f)),
-                    0.55f to vc2.copy(alpha = (coreAlpha * 0.32f).coerceIn(0f, 1f)),
-                    1.0f to Color.Transparent,
-                    center = lobe1Center,
-                    radius = secondaryRadius
-                ),
-                center = lobe1Center,
-                radius = secondaryRadius
-            )
             drawCircle(
                 brush = Brush.radialGradient(
                     0.0f to vc3.copy(alpha = coreAlpha),
-                    0.42f to vc1.copy(alpha = (coreAlpha * 0.48f).coerceIn(0f, 1f)),
-                    0.82f to vc2.copy(alpha = (coreAlpha * 0.16f).coerceIn(0f, 1f)),
+                    midStop to vc1.copy(alpha = (coreAlpha * 0.55f).coerceIn(0f, 1f)),
+                    0.85f to vc2.copy(alpha = (coreAlpha * 0.18f).coerceIn(0f, 1f)),
                     1.0f to Color.Transparent,
-                    center = lobe2Center,
+                    center = center,
                     radius = mainRadius
                 ),
-                center = lobe2Center,
+                center = center,
                 radius = mainRadius
             )
+
+            if (beatHit > 0.05f || bassHit > 0.05f) {
+                val ringRadius = (dim * (0.14f + (1f - audioBeat) * 0.16f + bassHit * 0.05f)).coerceAtLeast(1f)
+                drawCircle(
+                    color = vc3.copy(alpha = (beatHit * 0.72f * alpha).coerceIn(0f, 1f)),
+                    radius = ringRadius,
+                    center = center,
+                    style = Stroke(width = (16f * (1f - musicSharpness * 0.5f) + 4f))
+                )
+            }
         } else {
-            val vuEnergy = (audioLevel * 0.65f + audioBass * 0.55f + audioBeat * 0.45f).coerceIn(0f, 1.3f)
-            val focusFlashFactor = 1f + musicPlayingFactor * (0.10f + vuEnergy * (0.18f + focusFlashBoost * 0.70f))
+            val vuEnergy = (audioLevel * 0.65f + audioBass * 0.55f + audioBeat * 0.85f).coerceIn(0f, 1.5f)
+            val focusFlashFactor = 1f + musicPlayingFactor * (0.20f + vuEnergy * (0.35f + focusFlashBoost * 1.35f))
             val focusBoost = focusBrightness * 1.35f * focusFlashFactor
             val effectiveFocusGain = (1f - focusFactor) * intensity + focusFactor * focusBoost
             val orbScale = (1f - amoledFactor * 0.18f) * (1f - focusFactor * 0.12f)
@@ -840,7 +880,7 @@ private fun AmbientCanvasLayer(
                 if (r.active && r.ageSeconds < 1.8f) {
                     val center = Offset(r.x * w, r.y * h)
                     val progress = (r.ageSeconds / 1.8f).coerceIn(0f, 1f)
-                    val flashScale = touchIntensity * (1f - focusFactor * 0.75f)
+                    val flashScale = touchIntensity * (1f - focusFactor * 0.50f)
                     val flashAlpha = exp(-r.ageSeconds * 3.5f) * 0.55f * flashScale
                     val flashRadius = dim * 0.24f
                     drawCircle(

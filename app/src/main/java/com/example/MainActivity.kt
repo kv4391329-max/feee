@@ -7,7 +7,6 @@ import android.os.Bundle
 import android.view.KeyEvent
 import android.view.inputmethod.InputMethodManager
 import androidx.activity.ComponentActivity
-import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
@@ -18,10 +17,7 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -39,14 +35,11 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.DesktopWindows
 import androidx.compose.material.icons.rounded.Keyboard
@@ -74,14 +67,15 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
@@ -91,21 +85,34 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.credentials.CredentialManager
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.example.core.ai.configureAppCheck
+import com.example.core.auth.BetaAccessRepository
+import com.example.core.auth.BetaAccessStatus
+import com.example.core.auth.BetaAccessStatusScreen
+import com.example.core.auth.BetaAccessViewModel
+import com.example.core.auth.BetaAuthScreen
+import com.example.core.auth.attemptAutoSignIn
+import com.example.core.auth.authStateFlow
+import com.example.core.auth.signOutBetaSession
 import com.example.core.designsystem.GlassCard
 import com.example.core.designsystem.LiquidLightBackground
-import com.example.core.designsystem.LocalAppLanguage
 import com.example.core.designsystem.LocalMcTheme
 import com.example.core.designsystem.MainCharacterTheme
 import com.example.core.designsystem.McIcons
 import com.example.core.designsystem.MonoTabularFontFamily
-import com.example.core.designsystem.tr
 import com.example.core.system.DeXModeDetector
 import com.example.data.local.ReminderEntity
 import com.example.feature.ai.AiAssistantScreen
@@ -124,6 +131,8 @@ import com.example.feature.profile.ProfileSettingsScreen
 import com.example.feature.projects.ProjectsScreen
 import com.example.feature.reminders.RemindersScreen
 import com.example.feature.whatif.WhatIfScreen
+import com.google.firebase.Firebase
+import com.google.firebase.auth.auth
 import java.time.LocalDate
 
 private data class NavDestination(
@@ -151,16 +160,6 @@ class MainActivity : ComponentActivity() {
         dexOverrideFromConfig = DeXModeDetector.isSamsungDeXActive(this)
 
         setContent {
-            val isInitialLoaded by viewModel.isInitialLoaded.collectAsStateWithLifecycle()
-            if (!isInitialLoaded) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(Color(0xFF0E1016))
-                )
-                return@setContent
-            }
-
             val windowSizeClass = calculateWindowSizeClass(this)
             val isWideScreen = windowSizeClass.widthSizeClass != WindowWidthSizeClass.Compact
             val context = LocalContext.current
@@ -175,45 +174,36 @@ class MainActivity : ComponentActivity() {
             val focusState by viewModel.focusManager.state.collectAsStateWithLifecycle()
             val playerState by viewModel.musicController.state.collectAsStateWithLifecycle()
 
-            var isMusicPopupOpen by remember { mutableStateOf(false) }
+            var isMusicRoute by remember { mutableStateOf(false) }
             var isGraphOpen by remember { mutableStateOf(false) }
-            var musicArtworkCenter by remember { mutableStateOf(Offset(0.5f, 0.43f)) }
 
             val effectiveAtmosphere = if (focusState.isActive) {
                 atmosphere.copy(amoledBlackEnabled = atmosphere.focusAmoledBlack)
             } else {
-                atmosphere.copy(amoledBlackEnabled = false)
+                atmosphere
             }
 
             MainCharacterTheme(atmosphere = effectiveAtmosphere) {
                 LiquidLightBackground(
-                    atmosphere = effectiveAtmosphere,
+                    atmosphere = atmosphere,
                     isFocusMode = focusState.isActive,
                     focusGradientBrightness = focusSettings.gradientBrightness,
                     focusFlashBoostPercent = focusSettings.focusFlashBoostPercent,
-                    isMusicMode = isMusicPopupOpen && !focusState.isActive,
+                    isMusicMode = isMusicRoute && !focusState.isActive,
                     isGraphScreen = isGraphOpen,
                     isPlayingMusic = playerState.isPlaying,
-                    musicVolume = playerState.volume,
-                    musicGlowCenter = if (isMusicPopupOpen && !focusState.isActive) musicArtworkCenter else Offset(0.5f, 0.43f)
+                    musicVolume = playerState.volume
                 ) {
-                    MainCommandCenterHost(
+                    BetaAccessGate(
                         viewModel = viewModel,
                         isWideScreen = isWideScreen,
                         isDeXMode = isDeXMode,
                         isAutoDeXDetected = isAutoDeXDetected,
                         isFocusActive = focusState.isActive,
-                        isGraphOpen = isGraphOpen,
                         pendingDeepRoute = pendingDeepRoute,
                         onConsumeDeepRoute = { pendingDeepRoute = null },
-                        onMusicPopupChanged = { open ->
-                            isMusicPopupOpen = open
-                            if (!open) {
-                                musicArtworkCenter = Offset(0.5f, 0.43f)
-                            }
-                        },
+                        onRouteChanged = { isMusicRoute = (it == "music") },
                         onGraphVisibilityChanged = { isGraphOpen = it },
-                        onMusicArtworkCenterChanged = { musicArtworkCenter = it },
                         onRegisterKeyHandler = { handler -> dexKeyHandler = handler },
                         playerState = playerState
                     )
@@ -249,9 +239,6 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        if (intent.hasExtra("FIREBASE_APPCHECK_DEBUG_TOKEN")) {
-            configureAppCheck(this, intent)
-        }
         handleDeepLinkIntent(intent)
     }
 
@@ -275,6 +262,134 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+@Composable
+private fun BetaAccessGate(
+    viewModel: MainViewModel,
+    isWideScreen: Boolean,
+    isDeXMode: Boolean,
+    isAutoDeXDetected: Boolean,
+    isFocusActive: Boolean,
+    pendingDeepRoute: String?,
+    onConsumeDeepRoute: () -> Unit,
+    onRouteChanged: (String) -> Unit,
+    onGraphVisibilityChanged: (Boolean) -> Unit,
+    onRegisterKeyHandler: (((KeyEvent) -> Boolean)?) -> Unit,
+    playerState: com.example.data.music.MusicPlayerState
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val credentialManager = remember(context) { CredentialManager.create(context) }
+
+    val authStateFlow = remember { Firebase.auth.authStateFlow() }
+    val currentUser by authStateFlow.collectAsStateWithLifecycle(initialValue = Firebase.auth.currentUser)
+    var autoSignInSettled by remember { mutableStateOf(Firebase.auth.currentUser != null) }
+
+    LaunchedEffect(Unit) {
+        if (Firebase.auth.currentUser == null) {
+            attemptAutoSignIn(
+                context = context,
+                credentialManager = credentialManager,
+                onAuthSuccess = { autoSignInSettled = true },
+                onUnauthenticated = { autoSignInSettled = true },
+                scope = scope
+            )
+        } else {
+            autoSignInSettled = true
+        }
+    }
+
+    val user = currentUser
+    if (user == null) {
+        LaunchedEffect(isFocusActive) {
+            onRegisterKeyHandler(null)
+            if (isFocusActive) {
+                viewModel.focusManager.stopFocus(StopReason.USER_STOP)
+            }
+        }
+        if (!autoSignInSettled) {
+            BetaAccessStatusScreen(
+                status = BetaAccessStatus.Checking(uid = "", email = null),
+                onRetryCheck = {},
+                onSignOut = { autoSignInSettled = true }
+            )
+        } else {
+            BetaAuthScreen(
+                onAuthSuccess = { autoSignInSettled = true }
+            )
+        }
+        return
+    }
+
+    key(user.uid) {
+        val betaViewModel: BetaAccessViewModel = viewModel(
+            key = "beta_access_${user.uid}",
+            factory = viewModelFactory {
+                initializer {
+                    val app = checkNotNull(this[ViewModelProvider.AndroidViewModelFactory.APPLICATION_KEY])
+                    BetaAccessViewModel(
+                        repository = BetaAccessRepository(app),
+                        currentUserId = user.uid,
+                        userEmail = user.email
+                    )
+                }
+            }
+        )
+
+        val lifecycleOwner = LocalLifecycleOwner.current
+        val latestBetaViewModel by rememberUpdatedState(betaViewModel)
+        DisposableEffect(lifecycleOwner, user.uid) {
+            val observer = LifecycleEventObserver { _, event ->
+                if (event == Lifecycle.Event.ON_START) {
+                    latestBetaViewModel.recheckNow(showLoading = false)
+                }
+            }
+            lifecycleOwner.lifecycle.addObserver(observer)
+            onDispose {
+                lifecycleOwner.lifecycle.removeObserver(observer)
+            }
+        }
+
+        val betaStatus by betaViewModel.status.collectAsStateWithLifecycle()
+
+        LaunchedEffect(betaStatus, isFocusActive) {
+            if (betaStatus !is BetaAccessStatus.Granted) {
+                onRegisterKeyHandler(null)
+                if (isFocusActive) {
+                    viewModel.focusManager.stopFocus(StopReason.USER_STOP)
+                }
+            }
+        }
+
+        if (betaStatus is BetaAccessStatus.Granted) {
+            MainCommandCenterHost(
+                viewModel = viewModel,
+                isWideScreen = isWideScreen,
+                isDeXMode = isDeXMode,
+                isAutoDeXDetected = isAutoDeXDetected,
+                isFocusActive = isFocusActive,
+                pendingDeepRoute = pendingDeepRoute,
+                onConsumeDeepRoute = onConsumeDeepRoute,
+                onRouteChanged = onRouteChanged,
+                onGraphVisibilityChanged = onGraphVisibilityChanged,
+                onRegisterKeyHandler = onRegisterKeyHandler,
+                playerState = playerState
+            )
+        } else {
+            BetaAccessStatusScreen(
+                status = betaStatus,
+                onRetryCheck = { betaViewModel.recheckNow(showLoading = true) },
+                onSignOut = {
+                    autoSignInSettled = true
+                    signOutBetaSession(
+                        credentialManager = credentialManager,
+                        scope = scope
+                    )
+                }
+            )
+        }
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun MainCommandCenterHost(
@@ -283,32 +398,24 @@ private fun MainCommandCenterHost(
     isDeXMode: Boolean,
     isAutoDeXDetected: Boolean,
     isFocusActive: Boolean,
-    isGraphOpen: Boolean,
     pendingDeepRoute: String?,
     onConsumeDeepRoute: () -> Unit,
-    onMusicPopupChanged: (Boolean) -> Unit,
+    onRouteChanged: (String) -> Unit,
     onGraphVisibilityChanged: (Boolean) -> Unit,
-    onMusicArtworkCenterChanged: (Offset) -> Unit,
     onRegisterKeyHandler: (((KeyEvent) -> Boolean)?) -> Unit,
     playerState: com.example.data.music.MusicPlayerState
 ) {
     val tokens = LocalMcTheme.current
-    val lang = LocalAppLanguage.current
-    val backDispatcher = LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
     val navController = rememberNavController()
     val backStack by navController.currentBackStackEntryAsState()
     val currentRoute = backStack?.destination?.route ?: "home"
     val snackbarHostState = remember { SnackbarHostState() }
-    var showMusicPopup by remember { mutableStateOf(false) }
 
     LaunchedEffect(currentRoute) {
+        onRouteChanged(currentRoute)
         if (currentRoute != "knowledge") {
             onGraphVisibilityChanged(false)
         }
-    }
-
-    LaunchedEffect(showMusicPopup) {
-        onMusicPopupChanged(showMusicPopup)
     }
 
     val profile by viewModel.profile.collectAsStateWithLifecycle()
@@ -325,10 +432,6 @@ private fun MainCommandCenterHost(
     val ideas by viewModel.ideas.collectAsStateWithLifecycle()
     val ideaCategories by viewModel.ideaCategories.collectAsStateWithLifecycle()
     val weightEntries by viewModel.weightEntries.collectAsStateWithLifecycle()
-    val badHabits by viewModel.badHabits.collectAsStateWithLifecycle()
-    val badHabitLogs by viewModel.badHabitLogs.collectAsStateWithLifecycle()
-    val dailyActivities by viewModel.dailyActivities.collectAsStateWithLifecycle()
-    val dailySleeps by viewModel.dailySleeps.collectAsStateWithLifecycle()
     val knowledgeGraph by viewModel.knowledgeGraph.collectAsStateWithLifecycle()
     val books by viewModel.books.collectAsStateWithLifecycle()
     val wishlist by viewModel.wishlist.collectAsStateWithLifecycle()
@@ -343,13 +446,8 @@ private fun MainCommandCenterHost(
     val musicLibrary by viewModel.musicLibraryState.collectAsStateWithLifecycle()
     val hideHomeBalance by viewModel.hideHomeBalance.collectAsStateWithLifecycle()
     val aiProvider by viewModel.aiProvider.collectAsStateWithLifecycle()
-    val geminiApiKey by viewModel.geminiApiKey.collectAsStateWithLifecycle()
-    val geminiModel by viewModel.geminiModel.collectAsStateWithLifecycle()
     val openAiApiKey by viewModel.openAiApiKey.collectAsStateWithLifecycle()
     val openAiModel by viewModel.openAiModel.collectAsStateWithLifecycle()
-    val hasAiApiKey by viewModel.hasAiApiKey.collectAsStateWithLifecycle()
-    val telegramBotToken by viewModel.telegramBotToken.collectAsStateWithLifecycle()
-    val telegramChatId by viewModel.telegramChatId.collectAsStateWithLifecycle()
     val aiMessages by viewModel.aiMessages.collectAsStateWithLifecycle()
     val aiGenerationState by viewModel.aiGenerationState.collectAsStateWithLifecycle()
     val appUpdateUrl by viewModel.appUpdateUrl.collectAsStateWithLifecycle()
@@ -361,27 +459,23 @@ private fun MainCommandCenterHost(
     var notifiedDeXActive by remember { mutableStateOf(false) }
     var miniPlayerDismissed by remember { mutableStateOf(false) }
     var wasPlaying by remember { mutableStateOf(false) }
-    var lastTrackUri by remember { mutableStateOf<String?>(null) }
 
     val hostContext = LocalContext.current
 
     LaunchedEffect(isDeXMode) {
         if (isDeXMode && !notifiedDeXActive) {
             notifiedDeXActive = true
-            snackbarHostState.showSnackbar(tr(lang, "Режим DeX активен · Горячие клавиши (F1)", "DeX mode active · Shortcuts (F1)"))
+            snackbarHostState.showSnackbar("For DeX Special активен · Горячие клавиши (F1)")
         } else if (!isDeXMode) {
             notifiedDeXActive = false
         }
     }
 
-    LaunchedEffect(playerState.isPlaying, playerState.currentUri) {
-        if ((playerState.isPlaying && !wasPlaying) ||
-            (playerState.currentUri != null && playerState.currentUri != lastTrackUri)
-        ) {
+    LaunchedEffect(playerState.isPlaying) {
+        if (playerState.isPlaying && !wasPlaying) {
             miniPlayerDismissed = false
         }
         wasPlaying = playerState.isPlaying
-        lastTrackUri = playerState.currentUri
     }
 
     LaunchedEffect(Unit) {
@@ -397,26 +491,14 @@ private fun MainCommandCenterHost(
         }
     }
 
-    LaunchedEffect(pendingDeepRoute, hasAiApiKey) {
+    LaunchedEffect(pendingDeepRoute) {
         when (pendingDeepRoute) {
             null -> Unit
             "enter_focus" -> {
                 showFocusConfirmDialog = true
                 onConsumeDeepRoute()
             }
-            "music" -> {
-                showMusicPopup = true
-                onConsumeDeepRoute()
-            }
-            "assistant" -> {
-                if (hasAiApiKey) {
-                    showMusicPopup = false
-                    navController.navigate("assistant") { launchSingleTop = true }
-                }
-                onConsumeDeepRoute()
-            }
             else -> {
-                showMusicPopup = false
                 navController.navigate(pendingDeepRoute) {
                     launchSingleTop = true
                 }
@@ -428,20 +510,9 @@ private fun MainCommandCenterHost(
     val navigateTo: (String) -> Unit = { route ->
         when {
             route == "enter_focus" -> showFocusConfirmDialog = true
-            route == "music" -> {
-                showMoreSheet = false
-                showMusicPopup = true
-            }
             route == "what_if" && !atmosphere.whatIfEnabled -> Unit
-            route == "assistant" && !hasAiApiKey -> {
-                viewModel.showBanner(tr(lang, "Чтобы открыть ИИ-помощника, добавьте API-ключ в Настройках", "Add an API key in Settings to open AI Assistant"))
-            }
             else -> {
-                showMusicPopup = false
                 navController.navigate(route) {
-                    popUpTo(navController.graph.findStartDestination().id) {
-                        saveState = true
-                    }
                     launchSingleTop = true
                     restoreState = true
                 }
@@ -449,10 +520,8 @@ private fun MainCommandCenterHost(
         }
     }
 
-    LaunchedEffect(atmosphere.whatIfEnabled, hasAiApiKey, currentRoute) {
-        if ((!atmosphere.whatIfEnabled && currentRoute == "what_if") ||
-            (!hasAiApiKey && currentRoute == "assistant")
-        ) {
+    LaunchedEffect(atmosphere.whatIfEnabled, currentRoute) {
+        if (!atmosphere.whatIfEnabled && currentRoute == "what_if") {
             if (!navController.popBackStack()) {
                 navController.navigate("home") { launchSingleTop = true }
             }
@@ -519,12 +588,8 @@ private fun MainCommandCenterHost(
                         viewModel.focusManager.stopFocus(StopReason.USER_STOP)
                         true
                     }
-                    showMusicPopup -> {
-                        showMusicPopup = false
-                        true
-                    }
-                    backDispatcher?.hasEnabledCallbacks() == true || navController.previousBackStackEntry != null -> {
-                        backDispatcher?.onBackPressed()
+                    currentRoute == "music" -> {
+                        if (!navController.popBackStack()) navigateTo("home")
                         true
                     }
                     else -> false
@@ -533,10 +598,14 @@ private fun MainCommandCenterHost(
             isFocusActive -> false
             (code == KeyEvent.KEYCODE_1 || code == KeyEvent.KEYCODE_NUMPAD_1) && ctrl -> { navigateTo("home"); true }
             (code == KeyEvent.KEYCODE_2 || code == KeyEvent.KEYCODE_NUMPAD_2) && ctrl -> { navigateTo("enter_focus"); true }
-            (code == KeyEvent.KEYCODE_3 || code == KeyEvent.KEYCODE_NUMPAD_3) && ctrl -> { navigateTo("reminders"); true }
-            (code == KeyEvent.KEYCODE_4 || code == KeyEvent.KEYCODE_NUMPAD_4) && ctrl -> { navigateTo("finance"); true }
+            (code == KeyEvent.KEYCODE_3 || code == KeyEvent.KEYCODE_NUMPAD_3) && ctrl -> { navigateTo("projects"); true }
+            (code == KeyEvent.KEYCODE_4 || code == KeyEvent.KEYCODE_NUMPAD_4) && ctrl -> { navigateTo("challenges"); true }
             (code == KeyEvent.KEYCODE_5 || code == KeyEvent.KEYCODE_NUMPAD_5 || code == KeyEvent.KEYCODE_M) && ctrl -> {
-                showMusicPopup = !showMusicPopup
+                if (currentRoute == "music") {
+                    if (!navController.popBackStack()) navigateTo("home")
+                } else {
+                    navigateTo("music")
+                }
                 true
             }
             (code == KeyEvent.KEYCODE_6 || code == KeyEvent.KEYCODE_NUMPAD_6) && ctrl -> { navigateTo("ideas"); true }
@@ -549,7 +618,7 @@ private fun MainCommandCenterHost(
                 navigateTo("what_if")
                 true
             }
-            (code == KeyEvent.KEYCODE_0 || code == KeyEvent.KEYCODE_NUMPAD_0) && ctrl && hasAiApiKey -> {
+            (code == KeyEvent.KEYCODE_0 || code == KeyEvent.KEYCODE_NUMPAD_0) && ctrl -> {
                 navigateTo("assistant")
                 true
             }
@@ -580,80 +649,61 @@ private fun MainCommandCenterHost(
             )
         } else {
 
-    // Bottom bar keeps: Дом, Фокус, Напоминания, Финансы, Все разделы
-    val phoneTabs = remember(lang) {
+    // Bottom bar keeps ONLY: Дом, Фокус, Проекты, Вызовы, Все разделы (Профиль moved into Все разделы)
+    val phoneTabs = remember {
         listOf(
-            NavDestination("home", tr(lang, "Дом", "Home"), McIcons.Home),
-            NavDestination("enter_focus", tr(lang, "Фокус", "Focus"), McIcons.Focus),
-            NavDestination("reminders", tr(lang, "Напоминания", "Reminders"), McIcons.Reminders),
-            NavDestination("finance", tr(lang, "Финансы", "Finance"), McIcons.Finance)
+            NavDestination("home", "Дом", McIcons.Home),
+            NavDestination("enter_focus", "Фокус", McIcons.Focus),
+            NavDestination("projects", "Проекты", McIcons.Projects),
+            NavDestination("challenges", "Вызовы", McIcons.Challenges)
         )
     }
 
-    val allSections = remember(atmosphere.whatIfEnabled, hasAiApiKey, lang) {
+    val allSections = remember(atmosphere.whatIfEnabled) {
         buildList {
-            add(NavDestination("home", tr(lang, "Дом", "Home"), McIcons.Home))
-            if (hasAiApiKey) {
-                add(NavDestination("assistant", tr(lang, "ИИ-помощник", "AI Assistant"), McIcons.Assistant))
-            }
-            add(NavDestination("reminders", tr(lang, "Напоминания", "Reminders"), McIcons.Reminders))
-            add(NavDestination("finance", tr(lang, "Финансы", "Finance"), McIcons.Finance))
-            add(NavDestination("projects", tr(lang, "Проекты", "Projects"), McIcons.Projects))
-            add(NavDestination("ideas", tr(lang, "Хронология", "My Timeline"), McIcons.Idea))
-            add(NavDestination("knowledge", tr(lang, "База знаний", "Knowledge Base"), McIcons.Knowledge))
-            add(NavDestination("library", tr(lang, "Библиотека и желания", "Library & Wishlist"), McIcons.Library))
-            add(NavDestination("challenges", tr(lang, "Вызовы", "Challenges"), McIcons.Challenges))
+            add(NavDestination("home", "Дом", McIcons.Home))
+            add(NavDestination("assistant", "ИИ-помощник", McIcons.Assistant))
+            add(NavDestination("reminders", "Напоминания", McIcons.Reminders))
+            add(NavDestination("finance", "Финансы", McIcons.Finance))
+            add(NavDestination("projects", "Проекты", McIcons.Projects))
+            add(NavDestination("ideas", "My Timeline", McIcons.Idea))
+            add(NavDestination("knowledge", "База знаний", McIcons.Knowledge))
+            add(NavDestination("library", "Library & Wishlist", McIcons.Library))
+            add(NavDestination("challenges", "Вызовы", McIcons.Challenges))
             if (atmosphere.whatIfEnabled) {
                 add(NavDestination("what_if", "What If", McIcons.WhatIf))
             }
-            add(NavDestination("music", tr(lang, "Музыка", "Music"), McIcons.Music))
-            add(NavDestination("progress", tr(lang, "Прогресс", "Progress"), McIcons.Progress))
-            add(NavDestination("archive", tr(lang, "Архив", "Archive"), McIcons.Archive))
-            add(NavDestination("profile", tr(lang, "Профиль", "Profile"), McIcons.Profile))
+            add(NavDestination("music", "Музыка", McIcons.Music))
+            add(NavDestination("progress", "Progress", McIcons.Progress))
+            add(NavDestination("archive", "Archive", McIcons.Archive))
+            add(NavDestination("profile", "Профиль", McIcons.Profile))
         }
     }
 
-    val showMiniPlayer = !miniPlayerDismissed && !showMusicPopup &&
-        (playerState.isPlaying || playerState.queueCount > 0 || !playerState.currentUri.isNullOrBlank())
+    val showMiniPlayer = !miniPlayerDismissed && (playerState.isPlaying || playerState.queueCount > 0)
 
-    Box(modifier = Modifier.fillMaxSize()) {
     Scaffold(
         containerColor = Color.Transparent,
         contentWindowInsets = WindowInsets.safeDrawing,
         snackbarHost = { SnackbarHost(snackbarHostState) },
         bottomBar = {
-            if (!isWideScreen) {
-                Column(
+            AnimatedVisibility(
+                visible = !isWideScreen && currentRoute != "music",
+                enter = fadeIn(tween(200)) + expandVertically(tween(240)),
+                exit = fadeOut(tween(180)) + shrinkVertically(tween(220))
+            ) {
+                Surface(
+                    color = tokens.glassSurfaceElevated,
+                    border = BorderStroke(1.dp, tokens.glassBorder),
+                    shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp),
                     modifier = Modifier
                         .fillMaxWidth()
                         .navigationBarsPadding()
                 ) {
-                    val showBottomMiniPlayer = showMiniPlayer && !(currentRoute == "knowledge" && isGraphOpen)
-                    AnimatedVisibility(
-                        visible = showBottomMiniPlayer,
-                        enter = fadeIn(tween(220)) + expandVertically(tween(260)),
-                        exit = fadeOut(tween(180)) + shrinkVertically(tween(220))
+                    NavigationBar(
+                        containerColor = Color.Transparent,
+                        windowInsets = WindowInsets(0)
                     ) {
-                        MiniPlayerBar(
-                            playerState = playerState,
-                            onTogglePlayPause = { viewModel.musicController.togglePlayPause() },
-                            onNext = { viewModel.musicController.next() },
-                            onOpenMusic = { navigateTo("music") },
-                            onDismiss = { miniPlayerDismissed = true },
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
-                        )
-                    }
-
-                    Surface(
-                        color = tokens.glassSurfaceElevated,
-                        border = BorderStroke(1.dp, tokens.glassBorder),
-                        shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        NavigationBar(
-                            containerColor = Color.Transparent,
-                            windowInsets = WindowInsets(0)
-                        ) {
                             phoneTabs.forEach { dest ->
                                 val selected = currentRoute == dest.route
                                 NavigationBarItem(
@@ -669,9 +719,8 @@ private fun MainCommandCenterHost(
                                     label = {
                                         Text(
                                             text = dest.label,
-                                            style = MaterialTheme.typography.labelMedium.copy(fontSize = 10.sp),
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
+                                            style = MaterialTheme.typography.labelMedium,
+                                            maxLines = 1
                                         )
                                     },
                                     colors = NavigationBarItemDefaults.colors(
@@ -690,13 +739,13 @@ private fun MainCommandCenterHost(
                                 icon = {
                                     Icon(
                                         imageVector = McIcons.More,
-                                        contentDescription = tr("Все разделы", "All sections"),
+                                        contentDescription = "Все разделы",
                                         modifier = Modifier.size(21.dp)
                                     )
                                 },
                                 label = {
                                     Text(
-                                        text = tr("Все разделы", "All sections"),
+                                        text = "Все разделы",
                                         style = MaterialTheme.typography.labelMedium.copy(fontSize = 10.sp),
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
@@ -713,7 +762,6 @@ private fun MainCommandCenterHost(
                             )
                         }
                     }
-                }
             }
         },
         modifier = Modifier.fillMaxSize()
@@ -723,53 +771,47 @@ private fun MainCommandCenterHost(
                 .fillMaxSize()
                 .padding(innerPadding)
         ) {
-            if (isWideScreen) {
+            if (isWideScreen && currentRoute != "music") {
                 Surface(
                     color = tokens.glassSurfaceElevated,
                     border = BorderStroke(1.dp, tokens.glassBorder),
-                    modifier = Modifier
-                        .width(88.dp)
-                        .fillMaxHeight()
+                    modifier = Modifier.fillMaxHeight()
                 ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .verticalScroll(rememberScrollState())
-                            .padding(vertical = 12.dp, horizontal = 6.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
+                    LazyColumn(
+                        contentPadding = PaddingValues(vertical = 12.dp, horizontal = 6.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        NavigationRailItem(
-                            selected = false,
-                            onClick = { showFocusConfirmDialog = true },
-                            icon = { Icon(McIcons.Focus, contentDescription = tr("Войти в фокус", "Enter Focus")) },
-                            label = { Text(tr("Фокус", "Focus"), maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                            colors = NavigationRailItemDefaults.colors(
-                                unselectedIconColor = tokens.accent,
-                                unselectedTextColor = tokens.accent
-                            )
-                        )
-                        allSections.forEach { sec ->
-                            val isSelected = if (sec.route == "music") showMusicPopup else (!showMusicPopup && currentRoute == sec.route)
-                            NavigationRailItem(
-                                selected = isSelected,
-                                onClick = {
-                                    if (sec.route == "music") {
-                                        showMusicPopup = !showMusicPopup
-                                    } else {
-                                        navigateTo(sec.route)
-                                    }
-                                },
-                                icon = { Icon(sec.icon, contentDescription = sec.label) },
-                                label = { Text(sec.label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                                colors = NavigationRailItemDefaults.colors(
-                                    selectedIconColor = tokens.accent,
-                                    selectedTextColor = tokens.accent,
-                                    indicatorColor = tokens.accent.copy(alpha = 0.16f),
-                                    unselectedIconColor = tokens.textSecondary,
-                                    unselectedTextColor = tokens.textSecondary
+                        item {
+                            NavigationRail(
+                                containerColor = Color.Transparent,
+                                windowInsets = WindowInsets(0)
+                            ) {
+                                NavigationRailItem(
+                                    selected = false,
+                                    onClick = { showFocusConfirmDialog = true },
+                                    icon = { Icon(McIcons.Focus, contentDescription = "Войти в фокус") },
+                                    label = { Text("Фокус") },
+                                    colors = NavigationRailItemDefaults.colors(
+                                        unselectedIconColor = tokens.accent,
+                                        unselectedTextColor = tokens.accent
+                                    )
                                 )
-                            )
+                                allSections.forEach { sec ->
+                                    NavigationRailItem(
+                                        selected = currentRoute == sec.route,
+                                        onClick = { navigateTo(sec.route) },
+                                        icon = { Icon(sec.icon, contentDescription = sec.label) },
+                                        label = { Text(sec.label, maxLines = 1) },
+                                        colors = NavigationRailItemDefaults.colors(
+                                            selectedIconColor = tokens.accent,
+                                            selectedTextColor = tokens.accent,
+                                            indicatorColor = tokens.accent.copy(alpha = 0.16f),
+                                            unselectedIconColor = tokens.textSecondary,
+                                            unselectedTextColor = tokens.textSecondary
+                                        )
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -784,10 +826,24 @@ private fun MainCommandCenterHost(
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
-                        .widthIn(max = if (isDeXMode || isWideScreen) 1360.dp else 640.dp)
+                        .widthIn(max = 1080.dp)
                 ) {
+                    AnimatedVisibility(
+                        visible = showMiniPlayer && currentRoute != "music",
+                        enter = fadeIn(tween(200)) + expandVertically(tween(220)),
+                        exit = fadeOut(tween(160)) + shrinkVertically(tween(200))
+                    ) {
+                        MiniPlayerBar(
+                            playerState = playerState,
+                            onTogglePlayPause = { viewModel.musicController.togglePlayPause() },
+                            onNext = { viewModel.musicController.next() },
+                            onOpenMusic = { navigateTo("music") },
+                            onDismiss = { miniPlayerDismissed = true },
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
+                        )
+                    }
 
-                    if (isDeXMode) {
+                    if (isDeXMode && currentRoute != "music") {
                         Surface(
                             shape = RoundedCornerShape(999.dp),
                             color = tokens.accent.copy(alpha = 0.16f),
@@ -805,17 +861,17 @@ private fun MainCommandCenterHost(
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.DesktopWindows,
-                                    contentDescription = tr("Режим DeX", "DeX Mode"),
+                                    contentDescription = "For DeX Special",
                                     tint = tokens.accent,
                                     modifier = Modifier.size(16.dp)
                                 )
                                 Text(
-                                    text = tr("Режим DeX", "DeX Mode"),
+                                    text = "For DeX Special",
                                     style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                                     color = tokens.accent
                                 )
                                 Text(
-                                    text = tr("· Клавиши (F1)", "· Keys (F1)"),
+                                    text = "· Клавиши (F1)",
                                     style = MaterialTheme.typography.labelMedium,
                                     color = tokens.textSecondary
                                 )
@@ -827,21 +883,6 @@ private fun MainCommandCenterHost(
                                 )
                             }
                         }
-                    }
-
-                    AnimatedVisibility(
-                        visible = isWideScreen && showMiniPlayer,
-                        enter = fadeIn(tween(220)) + expandVertically(tween(260)),
-                        exit = fadeOut(tween(180)) + shrinkVertically(tween(220))
-                    ) {
-                        MiniPlayerBar(
-                            playerState = playerState,
-                            onTogglePlayPause = { viewModel.musicController.togglePlayPause() },
-                            onNext = { viewModel.musicController.next() },
-                            onOpenMusic = { navigateTo("music") },
-                            onDismiss = { miniPlayerDismissed = true },
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
-                        )
                     }
 
                     NavHost(
@@ -857,27 +898,14 @@ private fun MainCommandCenterHost(
                                 projects = projects,
                                 reminders = reminders,
                                 transactions = transactions,
-                                ideas = ideas,
                                 hideBalance = hideHomeBalance,
-                                hasAiApiKey = hasAiApiKey,
-                                telegramBotConfigured = telegramBotToken.isNotBlank() &&
-                                    (telegramChatId.isNotBlank() || profile.telegramChannel.isNotBlank()),
-                                telegramChannelDisplay = telegramChatId.ifBlank { profile.telegramChannel },
-                                isWideScreen = isWideScreen || isDeXMode,
+                                isWideScreen = isWideScreen,
                                 onEnterFocus = { showFocusConfirmDialog = true },
                                 onNavigate = navigateTo,
+                                onUpsertReminder = { viewModel.upsertReminder(it) },
                                 onToggleReminderDone = { viewModel.toggleReminderDone(it) },
                                 onToggleHideBalance = { viewModel.toggleHideHomeBalance() },
-                                onPublishMindTelegram = { desc, epochDay, loc, mediaUris, sendToTg, onComplete ->
-                                    viewModel.publishMindTelegramEntry(
-                                        description = desc,
-                                        eventEpochDay = epochDay,
-                                        location = loc,
-                                        mediaUris = mediaUris,
-                                        sendToTelegram = sendToTg,
-                                        onComplete = onComplete
-                                    )
-                                },
+                                onShowMessage = { viewModel.showBanner(it) },
                                 daysRemainingText = { viewModel.daysRemainingText(it) }
                             )
                         }
@@ -906,7 +934,6 @@ private fun MainCommandCenterHost(
                                 ideas = ideas,
                                 customCategories = ideaCategories,
                                 telegramChannel = profile.telegramChannel,
-                                isDeXMode = isDeXMode,
                                 onUpsertIdea = { viewModel.upsertIdea(it) },
                                 onDeleteIdea = { viewModel.deleteIdea(it) },
                                 onUpsertCategory = { viewModel.upsertIdeaCategory(it) },
@@ -920,17 +947,10 @@ private fun MainCommandCenterHost(
                                 graph = knowledgeGraph,
                                 onUpsertNote = { viewModel.upsertKnowledgeNote(it) },
                                 onDeleteNote = { viewModel.deleteKnowledgeNote(it) },
-                                onMergeNotes = { firstId, secondId, onMerged ->
-                                    viewModel.mergeKnowledgeNotes(firstId, secondId, onMerged)
+                                graphTouchFlashesEnabled = atmosphere.graphTouchFlashesEnabled,
+                                onToggleGraphTouchFlashes = { enabled ->
+                                    viewModel.updateAtmosphere(atmosphere.copy(graphTouchFlashesEnabled = enabled))
                                 },
-                                isDeXMode = isDeXMode,
-                                isWideScreen = isWideScreen || isDeXMode,
-                                showMiniPlayerInGraph = !isWideScreen && showMiniPlayer,
-                                playerState = playerState,
-                                onTogglePlayPause = { viewModel.musicController.togglePlayPause() },
-                                onNextTrack = { viewModel.musicController.next() },
-                                onOpenMusic = { showMusicPopup = true },
-                                onDismissMiniPlayer = { miniPlayerDismissed = true },
                                 graphSpacePhysicsEnabled = atmosphere.graphSpacePhysicsEnabled,
                                 onToggleGraphSpacePhysics = { enabled ->
                                     viewModel.updateAtmosphere(atmosphere.copy(graphSpacePhysicsEnabled = enabled))
@@ -986,15 +1006,12 @@ private fun MainCommandCenterHost(
                             val contextSnapshot = remember(
                                 profile, focusSettings, focusStats, projects, milestones, actions,
                                 reminders, transactions, challenges, challengeDays, weightEntries,
-                                badHabits, badHabitLogs, dailyActivities, dailySleeps,
                                 ideas, knowledgeGraph, books, wishlist, whatIfScenarios
                             ) {
                                 viewModel.buildAiContextSnapshot()
                             }
                             AiAssistantScreen(
                                 provider = aiProvider,
-                                geminiApiKey = geminiApiKey,
-                                geminiModel = geminiModel,
                                 openAiApiKey = openAiApiKey,
                                 openAiModel = openAiModel,
                                 contextSnapshot = contextSnapshot,
@@ -1002,7 +1019,6 @@ private fun MainCommandCenterHost(
                                 generationState = aiGenerationState,
                                 onSendPrompt = { viewModel.sendAiMessage(it) },
                                 onSelectProvider = { viewModel.setAiProvider(it) },
-                                onSaveGeminiConfig = { key, model -> viewModel.setGeminiConfig(key, model) },
                                 onSaveOpenAiConfig = { key, model -> viewModel.setOpenAiConfig(key, model) },
                                 onClearChat = { viewModel.clearAiChat() },
                                 onCreateReminderFromText = { title ->
@@ -1015,6 +1031,33 @@ private fun MainCommandCenterHost(
                                     )
                                 },
                                 onShowMessage = { viewModel.showBanner(it) }
+                            )
+                        }
+                        composable("music") {
+                            MusicScreen(
+                                library = musicLibrary,
+                                playerState = playerState,
+                                musicController = viewModel.musicController,
+                                onRefreshScan = { viewModel.scanMusicLibrary() },
+                                onAddSafFolder = { viewModel.addSafMusicFolder(it) },
+                                onPermissionResult = { viewModel.refreshMusicScanStatus(forceRescan = true) },
+                                onHideTrack = { viewModel.hideAudioTrack(it) },
+                                onUnhideTrack = { viewModel.unhideAudioTrack(it) },
+                                onUnhideAllTracks = { viewModel.unhideAllAudioTracks() },
+                                onPlayAll = { idx -> viewModel.playAllTracks(idx) },
+                                onPlayPlaylist = { id, uri -> viewModel.playPlaylist(id, uri) },
+                                onCreatePlaylist = { viewModel.createPlaylist(it) },
+                                onDeletePlaylist = { viewModel.deletePlaylist(it) },
+                                onAddTrackToPlaylist = { plId, uri -> viewModel.addTrackToPlaylist(plId, uri) },
+                                onRemovePlaylistTrack = { id -> viewModel.removeTrackFromPlaylist(id) },
+                                onMovePlaylistTrack = { plId, from, to -> viewModel.movePlaylistTrack(plId, from, to) },
+                                onClose = {
+                                    if (!navController.popBackStack()) {
+                                        navController.navigate("home") {
+                                            launchSingleTop = true
+                                        }
+                                    }
+                                }
                             )
                         }
                         composable("progress") {
@@ -1036,42 +1079,22 @@ private fun MainCommandCenterHost(
                                 initialTab = 0,
                                 profile = profile,
                                 weightEntries = weightEntries,
-                                badHabits = badHabits,
-                                badHabitLogs = badHabitLogs,
-                                dailyActivities = dailyActivities,
-                                dailySleeps = dailySleeps,
                                 atmosphere = atmosphere,
                                 focusSettings = focusSettings,
                                 notificationSettings = notificationSettings,
                                 aiProvider = aiProvider,
-                                geminiApiKey = geminiApiKey,
-                                geminiModel = geminiModel,
                                 openAiApiKey = openAiApiKey,
                                 openAiModel = openAiModel,
-                                telegramBotToken = telegramBotToken,
-                                telegramChatId = telegramChatId,
                                 appUpdateUrl = appUpdateUrl,
                                 onSaveAppUpdateUrl = { viewModel.setAppUpdateUrl(it) },
                                 onUpdateProfile = { viewModel.updateProfile(it) },
                                 onUpsertWeightEntry = { viewModel.upsertWeightEntry(it) },
                                 onDeleteWeightEntry = { viewModel.deleteWeightEntry(it) },
-                                onUpsertBadHabit = { viewModel.upsertBadHabit(it) },
-                                onDeleteBadHabit = { viewModel.deleteBadHabit(it) },
-                                onSetBadHabitDayStatus = { hId, day, relapsed, note ->
-                                    viewModel.setBadHabitDayStatus(hId, day, relapsed, note)
-                                },
-                                onClearBadHabitDayLog = { hId, day -> viewModel.clearBadHabitDayLog(hId, day) },
-                                onUpsertDailyActivity = { viewModel.upsertDailyActivity(it) },
-                                onDeleteDailyActivity = { viewModel.deleteDailyActivity(it) },
-                                onUpsertDailySleep = { viewModel.upsertDailySleep(it) },
-                                onDeleteDailySleep = { viewModel.deleteDailySleep(it) },
                                 onUpdateAtmosphere = { viewModel.updateAtmosphere(it) },
                                 onUpdateFocusSettings = { viewModel.updateFocusSettings(it) },
                                 onUpdateNotifications = { viewModel.updateNotifications(it) },
                                 onSetAiProvider = { viewModel.setAiProvider(it) },
-                                onSaveGeminiConfig = { k, m -> viewModel.setGeminiConfig(k, m) },
                                 onSaveOpenAiConfig = { k, m -> viewModel.setOpenAiConfig(k, m) },
-                                onSaveTelegramBotConfig = { t, c -> viewModel.setTelegramBotConfig(t, c) },
                                 onExportBackup = { viewModel.exportBackup(it) },
                                 onImportBackup = { viewModel.importBackup(it) },
                                 onShowMessage = { viewModel.showBanner(it) }
@@ -1098,87 +1121,8 @@ private fun MainCommandCenterHost(
                         }
                     }
                 }
-
-                // Wide / DeX Music popup sits inside workspace Box so NavigationRail stays visible
-                if (isWideScreen) {
-                    androidx.compose.animation.AnimatedVisibility(
-                        visible = showMusicPopup,
-                        enter = fadeIn(tween(200)) + slideInVertically(tween(260)) { it / 5 },
-                        exit = fadeOut(tween(180)) + slideOutVertically(tween(240)) { it },
-                        modifier = Modifier.fillMaxSize()
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .background(Color.Black.copy(alpha = 0.42f))
-                                .clickable(onClick = { showMusicPopup = false })
-                        ) {
-                            MusicScreen(
-                                library = musicLibrary,
-                                playerState = playerState,
-                                musicController = viewModel.musicController,
-                                onRefreshScan = { viewModel.scanMusicLibrary() },
-                                onAddSafFolder = { viewModel.addSafMusicFolder(it) },
-                                onPermissionResult = { viewModel.refreshMusicScanStatus(forceRescan = true) },
-                                onHideTrack = { viewModel.hideAudioTrack(it) },
-                                onUnhideTrack = { viewModel.unhideAudioTrack(it) },
-                                onUnhideAllTracks = { viewModel.unhideAllAudioTracks() },
-                                onPlayAll = { idx -> viewModel.playAllTracks(idx) },
-                                onPlayPlaylist = { id, uri -> viewModel.playPlaylist(id, uri) },
-                                onCreatePlaylist = { viewModel.createPlaylist(it) },
-                                onDeletePlaylist = { viewModel.deletePlaylist(it) },
-                                onAddTrackToPlaylist = { plId, uri -> viewModel.addTrackToPlaylist(plId, uri) },
-                                onRemovePlaylistTrack = { id -> viewModel.removeTrackFromPlaylist(id) },
-                                onMovePlaylistTrack = { plId, from, to -> viewModel.movePlaylistTrack(plId, from, to) },
-                                onArtworkCenterChanged = onMusicArtworkCenterChanged,
-                                onClose = { showMusicPopup = false },
-                                modifier = Modifier.clickable(enabled = true, onClick = {})
-                            )
-                        }
-                    }
-                }
             }
         }
-    }
-
-    // Mobile Music popup covers entire screen smoothly without ghosting
-    if (!isWideScreen) {
-        AnimatedVisibility(
-            visible = showMusicPopup,
-            enter = fadeIn(tween(200)) + slideInVertically(tween(260)) { it / 4 },
-            exit = fadeOut(tween(180)) + slideOutVertically(tween(240)) { it },
-            modifier = Modifier.fillMaxSize()
-        ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.50f))
-                    .clickable(onClick = { showMusicPopup = false })
-            ) {
-                MusicScreen(
-                    library = musicLibrary,
-                    playerState = playerState,
-                    musicController = viewModel.musicController,
-                    onRefreshScan = { viewModel.scanMusicLibrary() },
-                    onAddSafFolder = { viewModel.addSafMusicFolder(it) },
-                    onPermissionResult = { viewModel.refreshMusicScanStatus(forceRescan = true) },
-                    onHideTrack = { viewModel.hideAudioTrack(it) },
-                    onUnhideTrack = { viewModel.unhideAudioTrack(it) },
-                    onUnhideAllTracks = { viewModel.unhideAllAudioTracks() },
-                    onPlayAll = { idx -> viewModel.playAllTracks(idx) },
-                    onPlayPlaylist = { id, uri -> viewModel.playPlaylist(id, uri) },
-                    onCreatePlaylist = { viewModel.createPlaylist(it) },
-                    onDeletePlaylist = { viewModel.deletePlaylist(it) },
-                    onAddTrackToPlaylist = { plId, uri -> viewModel.addTrackToPlaylist(plId, uri) },
-                    onRemovePlaylistTrack = { id -> viewModel.removeTrackFromPlaylist(id) },
-                    onMovePlaylistTrack = { plId, from, to -> viewModel.movePlaylistTrack(plId, from, to) },
-                    onArtworkCenterChanged = onMusicArtworkCenterChanged,
-                    onClose = { showMusicPopup = false },
-                    modifier = Modifier.clickable(enabled = true, onClick = {})
-                )
-            }
-        }
-    }
     }
         }
     }
@@ -1186,13 +1130,10 @@ private fun MainCommandCenterHost(
     if (showFocusConfirmDialog) {
         AlertDialog(
             onDismissRequest = { showFocusConfirmDialog = false },
-            title = { Text(tr("Войти в режим фокуса?", "Enter Focus mode?")) },
+            title = { Text("Войти в режим фокуса?") },
             text = {
                 Text(
-                    tr(
-                        "Экран переключится в чистый AMOLED-режим с секундомером и мини-плеером. Цель на день: ${focusSettings.dailyGoalMinutes} мин.",
-                        "Switches to pure AMOLED mode with stopwatch and mini-player. Daily goal: ${focusSettings.dailyGoalMinutes} min."
-                    )
+                    "Экран переключится в чистый AMOLED-режим с секундомером и мини-плеером. Цель на день: ${focusSettings.dailyGoalMinutes} мин."
                 )
             },
             confirmButton = {
@@ -1201,10 +1142,10 @@ private fun MainCommandCenterHost(
                         showFocusConfirmDialog = false
                         viewModel.enterFocusMode()
                     }
-                ) { Text(tr("Начать фокус", "Start Focus")) }
+                ) { Text("Начать фокус") }
             },
             dismissButton = {
-                TextButton(onClick = { showFocusConfirmDialog = false }) { Text(tr("Отмена", "Cancel")) }
+                TextButton(onClick = { showFocusConfirmDialog = false }) { Text("Отмена") }
             }
         )
     }
@@ -1214,25 +1155,21 @@ private fun MainCommandCenterHost(
             onDismissRequest = { showMoreSheet = false },
             containerColor = tokens.glassSurfaceElevated
         ) {
-            val extraRoutes = remember(atmosphere.whatIfEnabled, hasAiApiKey, lang) {
+            val extraRoutes = remember(atmosphere.whatIfEnabled) {
                 buildList {
-                    if (hasAiApiKey) {
-                        add(NavDestination("assistant", tr(lang, "ИИ-помощник", "AI Assistant"), McIcons.Assistant))
-                    }
-                    add(NavDestination("projects", tr(lang, "Проекты", "Projects"), McIcons.Projects))
-                    add(NavDestination("challenges", tr(lang, "Вызовы", "Challenges"), McIcons.Challenges))
-                    add(NavDestination("reminders", tr(lang, "Напоминания", "Reminders"), McIcons.Reminders))
-                    add(NavDestination("finance", tr(lang, "Финансы", "Finance"), McIcons.Finance))
-                    add(NavDestination("profile", tr(lang, "Профиль и настройки", "Profile & Settings"), McIcons.Profile))
-                    add(NavDestination("ideas", tr(lang, "Хронология", "My Timeline"), McIcons.Idea))
-                    add(NavDestination("knowledge", tr(lang, "База знаний", "Knowledge Base"), McIcons.Knowledge))
-                    add(NavDestination("library", tr(lang, "Библиотека и желания", "Library & Wishlist"), McIcons.Library))
+                    add(NavDestination("assistant", "ИИ-помощник", McIcons.Assistant))
+                    add(NavDestination("reminders", "Напоминания", McIcons.Reminders))
+                    add(NavDestination("finance", "Финансы", McIcons.Finance))
+                    add(NavDestination("profile", "Профиль и настройки", McIcons.Profile))
+                    add(NavDestination("ideas", "My Timeline", McIcons.Idea))
+                    add(NavDestination("knowledge", "База знаний", McIcons.Knowledge))
+                    add(NavDestination("library", "Library & Wishlist", McIcons.Library))
                     if (atmosphere.whatIfEnabled) {
                         add(NavDestination("what_if", "What If", McIcons.WhatIf))
                     }
-                    add(NavDestination("music", tr(lang, "Музыка", "Music"), McIcons.Music))
-                    add(NavDestination("progress", tr(lang, "Прогресс", "Progress"), McIcons.Progress))
-                    add(NavDestination("archive", tr(lang, "Архив", "Archive"), McIcons.Archive))
+                    add(NavDestination("music", "Музыка", McIcons.Music))
+                    add(NavDestination("progress", "Progress", McIcons.Progress))
+                    add(NavDestination("archive", "Archive", McIcons.Archive))
                 }
             }
             LazyColumn(
@@ -1243,7 +1180,7 @@ private fun MainCommandCenterHost(
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 item {
-                    Text(tr("Все разделы", "All sections"), style = MaterialTheme.typography.titleLarge, color = tokens.textPrimary)
+                    Text("Все разделы", style = MaterialTheme.typography.titleLarge, color = tokens.textPrimary)
                 }
                 items(extraRoutes, key = { it.route }) { dest ->
                     GlassCard(
@@ -1271,7 +1208,6 @@ private fun MainCommandCenterHost(
     }
 
     if (showDeXHotkeysDialog) {
-        val dexShortcuts = remember(lang) { DeXModeDetector.shortcutsFor(lang) }
         AlertDialog(
             onDismissRequest = { showDeXHotkeysDialog = false },
             title = {
@@ -1280,7 +1216,7 @@ private fun MainCommandCenterHost(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Icon(Icons.Rounded.DesktopWindows, contentDescription = null, tint = tokens.accent)
-                    Text(tr("Режим DeX · Горячие клавиши", "DeX Mode · Shortcuts"))
+                    Text("For DeX Special · Горячие клавиши")
                 }
             },
             text = {
@@ -1290,7 +1226,7 @@ private fun MainCommandCenterHost(
                         .heightIn(max = 380.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    items(dexShortcuts, key = { it.keys }) { item ->
+                    items(DeXModeDetector.shortcuts, key = { it.keys }) { item ->
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -1322,7 +1258,7 @@ private fun MainCommandCenterHost(
                 }
             },
             confirmButton = {
-                TextButton(onClick = { showDeXHotkeysDialog = false }) { Text(tr("Закрыть", "Close")) }
+                TextButton(onClick = { showDeXHotkeysDialog = false }) { Text("Закрыть") }
             }
         )
     }

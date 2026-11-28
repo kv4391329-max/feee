@@ -1,7 +1,5 @@
 package com.example.feature.ideas
 
-import android.content.Intent
-import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -21,7 +19,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -37,11 +34,9 @@ import androidx.compose.material.icons.rounded.AddPhotoAlternate
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.Place
-import androidx.compose.material.icons.rounded.PlayCircleOutline
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
@@ -71,22 +66,18 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import com.example.core.designsystem.tr
 import coil.compose.AsyncImage
 import com.example.core.designsystem.GlassButton
 import com.example.core.designsystem.GlassChip
 import com.example.core.designsystem.LocalMcTheme
-import com.example.core.designsystem.McIcons
 import com.example.core.designsystem.MonoTabularFontFamily
 import com.example.core.model.DefaultTimelineCategories
 import com.example.data.local.IdeaCategoryEntity
 import com.example.data.local.IdeaEntity
 import com.example.data.local.LocalMediaStorage
-import com.example.data.local.MediaKind
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -146,62 +137,25 @@ fun TimelineEditorDialog(
     var showDatePicker by remember { mutableStateOf(false) }
     var previewPhotoIndex by remember { mutableIntStateOf(-1) }
 
-    fun handlePickedUris(uris: List<android.net.Uri>) {
-        if (uris.isEmpty()) return
-        scope.launch {
-            isImportingPhotos = true
-            val added = withContext(Dispatchers.IO) {
-                uris.mapNotNull { uri ->
-                    LocalMediaStorage.saveTimelineMedia(context, uri)?.first
-                }
-            }
-            val failedCount = uris.size - added.size
-            if (added.isNotEmpty()) {
-                photoRefs = (photoRefs + added).distinct()
-            }
-            if (failedCount > 0) {
-                Toast.makeText(
-                    context,
-                    "Не удалось загрузить файлов: $failedCount",
-                    Toast.LENGTH_SHORT
-                ).show()
-            }
-            isImportingPhotos = false
-        }
-    }
-
     val multiPhotoLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickMultipleVisualMedia(10)
     ) { uris ->
-        handlePickedUris(uris)
-    }
-
-    val fallbackGalleryLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.GetMultipleContents()
-    ) { uris ->
-        handlePickedUris(uris)
-    }
-
-    fun launchPhotoPicker() {
-        runCatching {
-            multiPhotoLauncher.launch(
-                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-            )
-        }.onFailure {
-            runCatching {
-                fallbackGalleryLauncher.launch("image/*")
-            }.onFailure {
-                Toast.makeText(context, "Не удалось открыть выбор фото", Toast.LENGTH_SHORT).show()
+        if (uris.isNotEmpty()) {
+            scope.launch {
+                isImportingPhotos = true
+                val added = withContext(Dispatchers.IO) {
+                    uris.mapNotNull { uri ->
+                        LocalMediaStorage.saveTimelinePhoto(context, uri)
+                    }
+                }
+                photoRefs = (photoRefs + added).distinct()
+                isImportingPhotos = false
             }
         }
     }
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
-        modifier = Modifier
-            .fillMaxWidth(0.92f)
-            .widthIn(max = 640.dp),
         title = {
             Text(
                 text = if (isEditing) "Редактировать запись" else "Новое событие",
@@ -338,34 +292,20 @@ fun TimelineEditorDialog(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "Медиа и файлы (${photoRefs.size})",
+                        text = "Фотографии (${photoRefs.size})",
                         style = MaterialTheme.typography.labelLarge,
                         color = tokens.textPrimary
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        GlassChip(
-                            label = if (photoRefs.isEmpty()) "+ Фото" else "+ Ещё",
-                            selected = true,
-                            onClick = { launchPhotoPicker() },
-                            modifier = Modifier.testTag("timeline_pick_photos_button")
-                        )
-                        GlassChip(
-                            label = "Аудио",
-                            selected = false,
-                            onClick = {
-                                runCatching { fallbackGalleryLauncher.launch("audio/*") }
-                            },
-                            modifier = Modifier.testTag("timeline_pick_audio_button")
-                        )
-                        GlassChip(
-                            label = "Файл",
-                            selected = false,
-                            onClick = {
-                                runCatching { fallbackGalleryLauncher.launch("*/*") }
-                            },
-                            modifier = Modifier.testTag("timeline_pick_file_button")
-                        )
-                    }
+                    GlassChip(
+                        label = if (photoRefs.isEmpty()) "+ Выбрать фото" else "+ Ещё фото",
+                        selected = true,
+                        onClick = {
+                            multiPhotoLauncher.launch(
+                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                            )
+                        },
+                        modifier = Modifier.testTag("timeline_pick_photos_button")
+                    )
                 }
 
                 if (isImportingPhotos) {
@@ -380,7 +320,11 @@ fun TimelineEditorDialog(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(14.dp))
-                            .clickable { launchPhotoPicker() }
+                            .clickable {
+                                multiPhotoLauncher.launch(
+                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                )
+                            }
                     ) {
                         Row(
                             modifier = Modifier.padding(14.dp),
@@ -393,122 +337,30 @@ fun TimelineEditorDialog(
                                 tint = tokens.accent
                             )
                             Text(
-                                text = "Можно добавить фото, видео, музыку или документы — они сохранятся локально в приложении",
+                                text = "Можно добавить одно или несколько фото — они сохранятся локально в приложении",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = tokens.textSecondary
                             )
                         }
                     }
                 } else {
-                    val imageOnlyRefs = remember(photoRefs) { photoRefs.filter { LocalMediaStorage.isImageRef(it) } }
                     LazyRow(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         contentPadding = PaddingValues(vertical = 2.dp)
                     ) {
                         itemsIndexed(photoRefs, key = { idx, ref -> "${idx}_$ref" }) { idx, ref ->
-                            val mediaKind = remember(ref) { LocalMediaStorage.detectRefMediaKind(ref) }
-                            val fileName = remember(ref) { LocalMediaStorage.displayNameForRef(ref) }
                             Box(
                                 modifier = Modifier
-                                    .size(96.dp)
+                                    .size(92.dp)
                                     .clip(RoundedCornerShape(14.dp))
-                                    .background(tokens.cardSurfaceElevated)
-                                    .clickable {
-                                        if (mediaKind == MediaKind.IMAGE) {
-                                            val imgIdx = imageOnlyRefs.indexOf(ref).coerceAtLeast(0)
-                                            previewPhotoIndex = imgIdx
-                                        } else {
-                                            val shareUri = LocalMediaStorage.toShareUri(context, ref)
-                                            if (shareUri != null) {
-                                                val intent = Intent(Intent.ACTION_VIEW).apply {
-                                                    setDataAndType(shareUri, LocalMediaStorage.mimeTypeForRef(ref))
-                                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                                                }
-                                                runCatching { context.startActivity(intent) }
-                                                    .onFailure {
-                                                        runCatching {
-                                                            context.startActivity(Intent.createChooser(intent, "Открыть файл"))
-                                                        }
-                                                    }
-                                            }
-                                        }
-                                    }
+                                    .clickable { previewPhotoIndex = idx }
                             ) {
-                                when (mediaKind) {
-                                    MediaKind.AUDIO -> {
-                                        Column(
-                                            modifier = Modifier
-                                                .fillMaxSize()
-                                                .background(tokens.accent.copy(alpha = 0.14f))
-                                                .padding(8.dp),
-                                            verticalArrangement = Arrangement.Center,
-                                            horizontalAlignment = Alignment.CenterHorizontally
-                                        ) {
-                                            Icon(
-                                                imageVector = McIcons.Music,
-                                                contentDescription = "Аудио $fileName",
-                                                tint = tokens.accent,
-                                                modifier = Modifier.size(28.dp)
-                                            )
-                                            Spacer(modifier = Modifier.height(4.dp))
-                                            Text(
-                                                text = fileName,
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = tokens.textPrimary,
-                                                maxLines = 2,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                        }
-                                    }
-                                    MediaKind.DOCUMENT -> {
-                                        Column(
-                                            modifier = Modifier
-                                                .fillMaxSize()
-                                                .background(tokens.cardSurface)
-                                                .padding(8.dp),
-                                            verticalArrangement = Arrangement.Center,
-                                            horizontalAlignment = Alignment.CenterHorizontally
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.Description,
-                                                contentDescription = "Файл $fileName",
-                                                tint = tokens.textSecondary,
-                                                modifier = Modifier.size(26.dp)
-                                            )
-                                            Spacer(modifier = Modifier.height(4.dp))
-                                            Text(
-                                                text = fileName,
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = tokens.textPrimary,
-                                                maxLines = 2,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                        }
-                                    }
-                                    MediaKind.VIDEO, MediaKind.IMAGE -> {
-                                        AsyncImage(
-                                            model = LocalMediaStorage.toCoilModel(context, ref),
-                                            contentDescription = if (mediaKind == MediaKind.VIDEO) "Видео ${idx + 1}" else "Фото ${idx + 1}",
-                                            contentScale = ContentScale.Crop,
-                                            modifier = Modifier.fillMaxSize()
-                                        )
-                                        if (mediaKind == MediaKind.VIDEO) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .fillMaxSize()
-                                                    .background(Color.Black.copy(alpha = 0.35f)),
-                                                contentAlignment = Alignment.Center
-                                            ) {
-                                                Icon(
-                                                    imageVector = Icons.Rounded.PlayCircleOutline,
-                                                    contentDescription = "Открыть видео",
-                                                    tint = Color.White,
-                                                    modifier = Modifier.size(30.dp)
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
+                                AsyncImage(
+                                    model = LocalMediaStorage.toCoilModel(context, ref),
+                                    contentDescription = "Фото ${idx + 1}",
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize()
+                                )
                                 Surface(
                                     shape = CircleShape,
                                     color = Color.Black.copy(alpha = 0.68f),
@@ -524,7 +376,7 @@ fun TimelineEditorDialog(
                                     Box(contentAlignment = Alignment.Center) {
                                         Icon(
                                             imageVector = Icons.Rounded.Close,
-                                            contentDescription = "Убрать вложение",
+                                            contentDescription = "Убрать фото",
                                             tint = Color.White,
                                             modifier = Modifier.size(14.dp)
                                         )
@@ -611,14 +463,11 @@ fun TimelineEditorDialog(
         }
     }
 
-    val imageOnlyForPreview = remember(photoRefs) {
-        photoRefs.filter { LocalMediaStorage.isImageRef(it) }
-    }
-    if (previewPhotoIndex in imageOnlyForPreview.indices) {
+    if (previewPhotoIndex in photoRefs.indices) {
         TimelinePhotoViewerDialog(
             title = title.ifBlank { "Предпросмотр" },
             dateText = formatEpochDayFull(eventEpochDay),
-            photoRefs = imageOnlyForPreview,
+            photoRefs = photoRefs,
             initialIndex = previewPhotoIndex,
             onDismiss = { previewPhotoIndex = -1 }
         )
@@ -739,11 +588,7 @@ fun TimelineCategoriesDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
-        modifier = Modifier
-            .fillMaxWidth(0.92f)
-            .widthIn(max = 600.dp),
-        title = { Text(tr("Категории Хронологии", "Timeline categories")) },
+        title = { Text("Категории My Timeline") },
         text = {
             Column(
                 modifier = Modifier
@@ -864,10 +709,6 @@ fun TimelineTelegramDialog(
     var channelDraft by remember(telegramChannel) { mutableStateOf(telegramChannel) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
-        modifier = Modifier
-            .fillMaxWidth(0.92f)
-            .widthIn(max = 560.dp),
         title = { Text("Личный Telegram-канал") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {

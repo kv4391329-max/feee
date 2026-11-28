@@ -9,7 +9,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
@@ -22,7 +21,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -35,15 +33,11 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Category
 import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.Place
-import androidx.compose.material.icons.rounded.PlayCircleOutline
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.ViewList
-import androidx.compose.material.icons.rounded.Timeline
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -60,7 +54,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -68,7 +61,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
 import com.example.core.designsystem.EmptyStateCard
 import com.example.core.designsystem.GlassButton
@@ -76,14 +68,12 @@ import com.example.core.designsystem.GlassCard
 import com.example.core.designsystem.GlassChip
 import com.example.core.designsystem.LocalMcTheme
 import com.example.core.designsystem.McIcons
-import com.example.core.designsystem.tr
 import com.example.core.designsystem.MonoTabularFontFamily
 import com.example.core.designsystem.SectionHeader
 import com.example.core.model.DefaultTimelineCategories
 import com.example.data.local.IdeaCategoryEntity
 import com.example.data.local.IdeaEntity
 import com.example.data.local.LocalMediaStorage
-import com.example.data.local.MediaKind
 import java.time.LocalDate
 import java.time.YearMonth
 
@@ -91,7 +81,7 @@ private enum class TimelineDateRangeFilter(val label: String) {
     ALL("Все даты"),
     THIS_YEAR("Этот год"),
     THIS_MONTH("Этот месяц"),
-    WITH_PHOTOS("С медиа")
+    WITH_PHOTOS("С фото")
 }
 
 private data class LightboxState(
@@ -112,7 +102,6 @@ fun IdeaVaultScreen(
     onRenameCategory: (IdeaCategoryEntity, String) -> Unit,
     onDeleteCategory: (IdeaCategoryEntity) -> Unit,
     onUpdateTelegramChannel: (String) -> Unit,
-    isDeXMode: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -124,7 +113,6 @@ fun IdeaVaultScreen(
     var selectedCategory by remember { mutableStateOf("Все") }
     var dateRangeFilter by remember { mutableStateOf(TimelineDateRangeFilter.ALL) }
     var newestFirst by remember { mutableStateOf(true) }
-    var dexCinematicMode by remember(isDeXMode) { mutableStateOf(isDeXMode) }
 
     var showCalendar by remember { mutableStateOf(false) }
     var currentMonth by remember { mutableStateOf(YearMonth.from(today)) }
@@ -207,186 +195,17 @@ fun IdeaVaultScreen(
         ideas.sumOf { LocalMediaStorage.parsePhotoRefs(it.photoPathsJson, it.imageUri).size }
     }
 
-    BoxWithConstraints(
+    LazyColumn(
         modifier = modifier.fillMaxSize(),
-        contentAlignment = Alignment.TopCenter
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        val isWide = maxWidth >= 820.dp
-        val useDexCinematic = isDeXMode && dexCinematicMode && filtered.isNotEmpty() && !showCalendar
-
-        if (useDexCinematic) {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .widthIn(max = 1480.dp)
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                SectionHeader(
-                    title = tr("Хронология", "My Timeline"),
-                    subtitle = tr(
-                        "События: ${ideas.size} · Вложения: $totalPhotosCount · Кинематографическая шкала DeX",
-                        "Events: ${ideas.size} · Media: $totalPhotosCount · DeX Cinematic Timeline"
-                    ),
-                    trailing = {
-                        Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                            IconButton(
-                                onClick = { dexCinematicMode = false },
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .testTag("timeline_view_mode_toggle")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.ViewList,
-                                    contentDescription = tr("Переключить в список", "Switch to list"),
-                                    tint = tokens.accent
-                                )
-                            }
-                            IconButton(
-                                onClick = { showCalendar = !showCalendar },
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .testTag("timeline_calendar_toggle")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.CalendarMonth,
-                                    contentDescription = "Календарь",
-                                    tint = if (showCalendar || selectedEpochDay != null) tokens.accent else tokens.textPrimary
-                                )
-                            }
-                            IconButton(
-                                onClick = { showCategoriesDialog = true },
-                                modifier = Modifier.size(48.dp)
-                            ) {
-                                Icon(Icons.Rounded.Category, contentDescription = "Категории", tint = tokens.textPrimary)
-                            }
-                            IconButton(
-                                onClick = { showTelegramDialog = true },
-                                modifier = Modifier.size(48.dp)
-                            ) {
-                                Icon(Icons.AutoMirrored.Rounded.Send, contentDescription = "Канал Telegram", tint = tokens.textSecondary)
-                            }
-                        }
-                    }
-                )
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    GlassButton(
-                        text = if (selectedEpochDay != null) {
-                            "Событие на ${formatEpochDayFull(selectedEpochDay!!)}"
-                        } else {
-                            "Добавить событие"
-                        },
-                        icon = Icons.Rounded.Add,
-                        onClick = {
-                            editingEntry = null
-                            editorDefaultEpochDay = selectedEpochDay ?: todayEpoch
-                            showEditorDialog = true
-                        },
-                        modifier = Modifier.testTag("timeline_add_event_button")
-                    )
-                    OutlinedTextField(
-                        value = searchQuery,
-                        onValueChange = { searchQuery = it },
-                        label = { Text("Поиск по событиям, местам, заметкам") },
-                        leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
-                        singleLine = true,
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("timeline_search_input")
-                    )
-                }
-
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (selectedEpochDay != null) {
-                        item(key = "dex_selected_day_chip") {
-                            GlassChip(
-                                label = "${formatEpochDayFull(selectedEpochDay!!)} ×",
-                                selected = true,
-                                onClick = { selectedEpochDay = null }
-                            )
-                        }
-                    }
-                    items(TimelineDateRangeFilter.entries, key = { "dex_r_${it.name}" }) { range ->
-                        GlassChip(
-                            label = range.label,
-                            selected = dateRangeFilter == range,
-                            onClick = { dateRangeFilter = range }
-                        )
-                    }
-                    items(filterCategories, key = { "dex_c_$it" }) { cat ->
-                        GlassChip(
-                            label = cat,
-                            selected = selectedCategory == cat,
-                            onClick = { selectedCategory = cat }
-                        )
-                    }
-                }
-
-                DexCinematicTimeline(
-                    entries = filtered,
-                    onEdit = { entry ->
-                        editingEntry = entry
-                        editorDefaultEpochDay = resolveIdeaEpochDay(entry)
-                        showEditorDialog = true
-                    },
-                    onDeleteRequest = { entry -> pendingDeleteEntry = entry },
-                    onShareTelegram = { entry -> shareTimelineEntryToTelegram(context, entry, telegramChannel) },
-                    onPhotoClick = { photos, photoIdx ->
-                        val titleEntry = filtered.firstOrNull {
-                            LocalMediaStorage.parsePhotoRefs(it.photoPathsJson, it.imageUri).any { p -> p in photos }
-                        }
-                        lightboxState = LightboxState(
-                            title = titleEntry?.title ?: "Предпросмотр",
-                            dateText = titleEntry?.let { formatEpochDayFull(resolveIdeaEpochDay(it)) } ?: "",
-                            photos = photos,
-                            index = photoIdx
-                        )
-                    },
-                    onOpenAttachment = { ref -> openLocalAttachment(context, ref) },
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
-                )
-            }
-        } else {
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .widthIn(max = 1280.dp),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
         item(key = "timeline_header") {
             SectionHeader(
-                title = tr("Хронология", "My Timeline"),
-                subtitle = tr(
-                    "События: ${ideas.size} · Вложения: $totalPhotosCount · Локальный архив жизни",
-                    "Events: ${ideas.size} · Media: $totalPhotosCount · Local life archive"
-                ),
+                title = "My Timeline",
+                subtitle = "События: ${ideas.size} · Фото: $totalPhotosCount · Локальный архив жизни",
                 trailing = {
                     Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                        if (isDeXMode) {
-                            IconButton(
-                                onClick = {
-                                    dexCinematicMode = true
-                                    showCalendar = false
-                                },
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .testTag("timeline_view_mode_toggle")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Timeline,
-                                    contentDescription = tr("Кинематографичная шкала", "Cinematic timeline"),
-                                    tint = if (dexCinematicMode) tokens.accent else tokens.textPrimary
-                                )
-                            }
-                        }
                         IconButton(
                             onClick = { showCalendar = !showCalendar },
                             modifier = Modifier
@@ -535,42 +354,6 @@ fun IdeaVaultScreen(
                     }
                 )
             }
-        } else if (isWide) {
-            val chunked = filtered.chunked(2)
-            items(chunked, key = { row -> "tl_row_${row.first().id}" }) { rowItems ->
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(16.dp),
-                    verticalAlignment = Alignment.Top
-                ) {
-                    rowItems.forEach { entry ->
-                        Box(modifier = Modifier.weight(1f)) {
-                            TimelineEventRow(
-                                entry = entry,
-                                isLast = true,
-                                onEdit = {
-                                    editingEntry = entry
-                                    editorDefaultEpochDay = resolveIdeaEpochDay(entry)
-                                    showEditorDialog = true
-                                },
-                                onDeleteRequest = { pendingDeleteEntry = entry },
-                                onShareTelegram = { shareTimelineEntryToTelegram(context, entry, telegramChannel) },
-                                onPhotoClick = { photos, photoIdx ->
-                                    lightboxState = LightboxState(
-                                        title = entry.title,
-                                        dateText = formatEpochDayFull(resolveIdeaEpochDay(entry)),
-                                        photos = photos,
-                                        index = photoIdx
-                                    )
-                                }
-                            )
-                        }
-                    }
-                    if (rowItems.size == 1) {
-                        Spacer(modifier = Modifier.weight(1f))
-                    }
-                }
-            }
         } else {
             itemsIndexed(filtered, key = { _, entry -> entry.id }) { index, entry ->
                 val isLast = index == filtered.lastIndex
@@ -595,8 +378,6 @@ fun IdeaVaultScreen(
                 )
             }
         }
-        }
-        }
     }
 
     if (showEditorDialog) {
@@ -617,16 +398,9 @@ fun IdeaVaultScreen(
     pendingDeleteEntry?.let { entry ->
         AlertDialog(
             onDismissRequest = { pendingDeleteEntry = null },
-            properties = DialogProperties(usePlatformDefaultWidth = false),
-            modifier = Modifier
-                .fillMaxWidth(0.92f)
-                .widthIn(max = 520.dp),
-            title = { Text(tr("Удалить событие?", "Delete event?")) },
+            title = { Text("Удалить событие?") },
             text = {
-                Text(tr(
-                    "Запись «${entry.title}» (${formatEpochDayFull(resolveIdeaEpochDay(entry))}) будет удалена из Хронологии.",
-                    "Entry \"${entry.title}\" (${formatEpochDayFull(resolveIdeaEpochDay(entry))}) will be removed from My Timeline."
-                ))
+                Text("Запись «${entry.title}» (${formatEpochDayFull(resolveIdeaEpochDay(entry))}) будет удалена из My Timeline.")
             },
             confirmButton = {
                 TextButton(
@@ -842,204 +616,28 @@ private fun TimelineEventRow(
                 }
 
                 if (photos.size == 1) {
-                    val ref = photos.first()
-                    val mediaKind = remember(ref) { LocalMediaStorage.detectRefMediaKind(ref) }
-                    val fileName = remember(ref) { LocalMediaStorage.displayNameForRef(ref) }
-                    when (mediaKind) {
-                        MediaKind.AUDIO, MediaKind.DOCUMENT -> {
-                            Surface(
-                                shape = RoundedCornerShape(14.dp),
-                                color = if (mediaKind == MediaKind.AUDIO) {
-                                    tokens.accent.copy(alpha = 0.14f)
-                                } else {
-                                    tokens.cardSurfaceElevated
-                                },
-                                border = BorderStroke(
-                                    1.dp,
-                                    if (mediaKind == MediaKind.AUDIO) {
-                                        tokens.accent.copy(alpha = 0.42f)
-                                    } else {
-                                        tokens.cardBorder
-                                    }
-                                ),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .clickable { openLocalAttachment(context, ref) }
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(40.dp)
-                                            .clip(RoundedCornerShape(12.dp))
-                                            .background(tokens.accent.copy(alpha = 0.18f)),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Icon(
-                                            imageVector = if (mediaKind == MediaKind.AUDIO) McIcons.Music else Icons.Rounded.Description,
-                                            contentDescription = fileName,
-                                            tint = if (mediaKind == MediaKind.AUDIO) tokens.accent else tokens.textSecondary,
-                                            modifier = Modifier.size(22.dp)
-                                        )
-                                    }
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = fileName,
-                                            style = MaterialTheme.typography.titleSmall,
-                                            color = tokens.textPrimary,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                        Text(
-                                            text = if (mediaKind == MediaKind.AUDIO) "Аудиофайл · Нажмите, чтобы открыть" else "Документ · Нажмите, чтобы открыть",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = tokens.textSecondary
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                        MediaKind.VIDEO, MediaKind.IMAGE -> {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(176.dp)
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(tokens.cardSurfaceElevated)
-                                    .clickable {
-                                        if (mediaKind == MediaKind.VIDEO) {
-                                            openLocalAttachment(context, ref)
-                                        } else {
-                                            onPhotoClick(photos, 0)
-                                        }
-                                    }
-                            ) {
-                                AsyncImage(
-                                    model = LocalMediaStorage.toCoilModel(context, ref),
-                                    contentDescription = entry.title,
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier.fillMaxSize()
-                                )
-                                if (mediaKind == MediaKind.VIDEO) {
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxSize()
-                                            .background(Color.Black.copy(alpha = 0.35f)),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.PlayCircleOutline,
-                                            contentDescription = "Воспроизвести видео",
-                                            tint = Color.White,
-                                            modifier = Modifier.size(46.dp)
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
+                    AsyncImage(
+                        model = LocalMediaStorage.toCoilModel(context, photos.first()),
+                        contentDescription = entry.title,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(176.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .clickable { onPhotoClick(photos, 0) }
+                    )
                 } else if (photos.size > 1) {
-                    val imageOnly = remember(photos) { photos.filter { LocalMediaStorage.isImageRef(it) } }
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         itemsIndexed(photos, key = { idx, ref -> "${entry.id}_${idx}_$ref" }) { pIdx, ref ->
-                            val mediaKind = remember(ref) { LocalMediaStorage.detectRefMediaKind(ref) }
-                            val fileName = remember(ref) { LocalMediaStorage.displayNameForRef(ref) }
-                            Box(
+                            AsyncImage(
+                                model = LocalMediaStorage.toCoilModel(context, ref),
+                                contentDescription = "${entry.title} фото ${pIdx + 1}",
+                                contentScale = ContentScale.Crop,
                                 modifier = Modifier
                                     .size(width = 148.dp, height = 128.dp)
                                     .clip(RoundedCornerShape(14.dp))
-                                    .background(tokens.cardSurfaceElevated)
-                                    .clickable {
-                                        if (mediaKind == MediaKind.IMAGE) {
-                                            val imgIdx = imageOnly.indexOf(ref).coerceAtLeast(0)
-                                            onPhotoClick(imageOnly.ifEmpty { photos }, imgIdx)
-                                        } else {
-                                            openLocalAttachment(context, ref)
-                                        }
-                                    }
-                            ) {
-                                when (mediaKind) {
-                                    MediaKind.AUDIO -> {
-                                        Column(
-                                            modifier = Modifier
-                                                .fillMaxSize()
-                                                .background(tokens.accent.copy(alpha = 0.14f))
-                                                .padding(12.dp),
-                                            verticalArrangement = Arrangement.Center,
-                                            horizontalAlignment = Alignment.CenterHorizontally
-                                        ) {
-                                            Icon(
-                                                imageVector = McIcons.Music,
-                                                contentDescription = fileName,
-                                                tint = tokens.accent,
-                                                modifier = Modifier.size(34.dp)
-                                            )
-                                            Spacer(modifier = Modifier.height(6.dp))
-                                            Text(
-                                                text = fileName,
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = tokens.textPrimary,
-                                                maxLines = 2,
-                                                overflow = TextOverflow.Ellipsis,
-                                                textAlign = TextAlign.Center
-                                            )
-                                        }
-                                    }
-                                    MediaKind.DOCUMENT -> {
-                                        Column(
-                                            modifier = Modifier
-                                                .fillMaxSize()
-                                                .background(tokens.cardSurface)
-                                                .padding(12.dp),
-                                            verticalArrangement = Arrangement.Center,
-                                            horizontalAlignment = Alignment.CenterHorizontally
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.Description,
-                                                contentDescription = fileName,
-                                                tint = tokens.textSecondary,
-                                                modifier = Modifier.size(32.dp)
-                                            )
-                                            Spacer(modifier = Modifier.height(6.dp))
-                                            Text(
-                                                text = fileName,
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = tokens.textPrimary,
-                                                maxLines = 2,
-                                                overflow = TextOverflow.Ellipsis,
-                                                textAlign = TextAlign.Center
-                                            )
-                                        }
-                                    }
-                                    MediaKind.VIDEO, MediaKind.IMAGE -> {
-                                        AsyncImage(
-                                            model = LocalMediaStorage.toCoilModel(context, ref),
-                                            contentDescription = "${entry.title} медиа ${pIdx + 1}",
-                                            contentScale = ContentScale.Crop,
-                                            modifier = Modifier.fillMaxSize()
-                                        )
-                                        if (mediaKind == MediaKind.VIDEO) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .fillMaxSize()
-                                                    .background(Color.Black.copy(alpha = 0.35f)),
-                                                contentAlignment = Alignment.Center
-                                            ) {
-                                                Icon(
-                                                    imageVector = Icons.Rounded.PlayCircleOutline,
-                                                    contentDescription = "Воспроизвести видео",
-                                                    tint = Color.White,
-                                                    modifier = Modifier.size(36.dp)
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-                            }
+                                    .clickable { onPhotoClick(photos, pIdx) }
+                            )
                         }
                     }
                 }
@@ -1069,22 +667,6 @@ private fun TimelineEventRow(
     }
 }
 
-private fun openLocalAttachment(context: Context, ref: String) {
-    val shareUri = LocalMediaStorage.toShareUri(context, ref) ?: return
-    val mime = LocalMediaStorage.mimeTypeForRef(ref)
-    val intent = Intent(Intent.ACTION_VIEW).apply {
-        setDataAndType(shareUri, mime)
-        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-    }
-    runCatching {
-        context.startActivity(intent)
-    }.onFailure {
-        runCatching {
-            context.startActivity(Intent.createChooser(intent, "Открыть файл"))
-        }
-    }
-}
-
 private fun shareTimelineEntryToTelegram(context: Context, entry: IdeaEntity, channel: String) {
     val dateStr = formatEpochDayFull(resolveIdeaEpochDay(entry))
     val message = buildString {
@@ -1095,22 +677,22 @@ private fun shareTimelineEntryToTelegram(context: Context, entry: IdeaEntity, ch
         if (entry.linkUrl.isNotBlank()) append("\n\n").append(entry.linkUrl)
     }
 
-    val refs = LocalMediaStorage.parsePhotoRefs(entry.photoPathsJson, entry.imageUri)
-    val allPhotosOnly = refs.all { LocalMediaStorage.isImageRef(it) }
-    val photoUris = ArrayList(refs.mapNotNull { LocalMediaStorage.toShareUri(context, it) })
+    val photoUris = ArrayList(
+        LocalMediaStorage.parsePhotoRefs(entry.photoPathsJson, entry.imageUri)
+            .mapNotNull { LocalMediaStorage.toShareUri(context, it) }
+    )
 
     val intent = if (photoUris.size > 1) {
         Intent(Intent.ACTION_SEND_MULTIPLE).apply {
-            type = if (allPhotosOnly) "image/*" else "*/*"
+            type = "image/*"
             putParcelableArrayListExtra(Intent.EXTRA_STREAM, photoUris)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             putExtra(Intent.EXTRA_TEXT, message)
             `package` = "org.telegram.messenger"
         }
     } else if (photoUris.size == 1) {
-        val singleMime = LocalMediaStorage.mimeTypeForRef(refs.firstOrNull())
         Intent(Intent.ACTION_SEND).apply {
-            type = singleMime
+            type = "image/*"
             putExtra(Intent.EXTRA_STREAM, photoUris.first())
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             putExtra(Intent.EXTRA_TEXT, message)

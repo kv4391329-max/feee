@@ -7,26 +7,22 @@ enum class CurrencyCode(val symbol: String, val label: String) {
     USD("$", "USD")
 }
 
-enum class WishlistType(val label: String, val labelEn: String = label) {
-    TRAVEL("Путешествия", "Travel"),
-    PURCHASE("Покупки", "Purchases"),
-    EVENT("События", "Events"),
-    PLACE("Места", "Places"),
-    ACHIEVEMENT("Достижения", "Achievements");
-
-    fun displayLabel(lang: String): String = if (lang == "en") labelEn else label
+enum class WishlistType(val label: String) {
+    TRAVEL("Путешествия"),
+    PURCHASE("Покупки"),
+    EVENT("События"),
+    PLACE("Места"),
+    ACHIEVEMENT("Достижения")
 }
 
-enum class ArchiveItemType(val label: String, val labelEn: String = label) {
-    FOCUS("Фокус", "Focus"),
-    PROJECT("Проект", "Project"),
-    IDEA("Хронология", "My Timeline"),
-    NOTE("База знаний", "Knowledge Base"),
-    CHALLENGE("Вызов", "Challenge"),
-    BOOK("Книга", "Book"),
-    ACHIEVEMENT("Достижение", "Achievement");
-
-    fun displayLabel(lang: String): String = if (lang == "en") labelEn else label
+enum class ArchiveItemType(val label: String) {
+    FOCUS("Фокус"),
+    PROJECT("Проект"),
+    IDEA("My Timeline"),
+    NOTE("База знаний"),
+    CHALLENGE("Вызов"),
+    BOOK("Книга"),
+    ACHIEVEMENT("Достижение")
 }
 
 enum class RepeatMode {
@@ -35,7 +31,7 @@ enum class RepeatMode {
 
 @Immutable
 data class UserProfile(
-    val name: String = "",
+    val name: String = "Вова",
     val weightKg: String = "",
     val targetWeightKg: String = "",
     val heightCm: String = "",
@@ -49,14 +45,8 @@ data class NotificationSettings(
     val enabled: Boolean = false,
     val reminderHour: Int = 9,
     val reminderMinute: Int = 0,
-    val quietHoursEnabled: Boolean = true,
     val quietStartHour: Int = 23,
-    val quietStartMinute: Int = 0,
     val quietEndHour: Int = 7,
-    val quietEndMinute: Int = 0,
-    val vibrateEnabled: Boolean = true,
-    val highPriorityEnabled: Boolean = true,
-    val taskRemindersEnabled: Boolean = true,
     val soundUri: String? = null
 )
 
@@ -65,8 +55,7 @@ data class FocusSettings(
     val dailyGoalMinutes: Int = 90,
     val stopOnMinimize: Boolean = true,
     val gradientBrightness: Float = 0.15f,
-    val focusFlashBoostPercent: Int = 50,
-    val doNotDisturbInFocus: Boolean = false
+    val focusFlashBoostPercent: Int = 50
 )
 
 enum class AiProviderMode(val id: String, val label: String) {

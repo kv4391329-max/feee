@@ -2,11 +2,9 @@ package com.example.data.preferences
 
 import android.content.Context
 import androidx.datastore.core.DataStore
-import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
-import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
@@ -21,10 +19,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 
-private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(
-    name = "main_character_prefs",
-    corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() }
-)
+private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "main_character_prefs")
 
 data class WidgetInstanceConfig(
     val appWidgetId: Int,
@@ -49,7 +44,6 @@ class UserPreferencesRepository(private val context: Context) {
         val FOCUS_STOP_ON_MINIMIZE = booleanPreferencesKey("focus_stop_on_minimize")
         val FOCUS_GRADIENT_BRIGHTNESS = floatPreferencesKey("focus_gradient_brightness")
         val FOCUS_FLASH_BOOST_PERCENT = intPreferencesKey("focus_flash_boost_percent")
-        val FOCUS_DND_IN_FOCUS = booleanPreferencesKey("focus_dnd_in_focus")
 
         val ATM_PRESET_ID = stringPreferencesKey("atm_preset_id")
         val ATM_CUSTOM_ACCENT = longPreferencesKey("atm_custom_accent")
@@ -65,7 +59,6 @@ class UserPreferencesRepository(private val context: Context) {
         val ATM_CARD_CORNER_DP = intPreferencesKey("atm_card_corner_dp")
         val ATM_HIGH_CONTRAST_CARDS = booleanPreferencesKey("atm_high_contrast_cards")
         val ATM_SOFT_SHADOWS = booleanPreferencesKey("atm_soft_shadows")
-        val ATM_CARD_SHADOW_INTENSITY = floatPreferencesKey("atm_card_shadow_intensity")
         val ATM_CARD_COLOR = longPreferencesKey("atm_card_color")
         val ATM_CARD_BRIGHTNESS = floatPreferencesKey("atm_card_brightness")
         val ATM_CARD_BORDER_INTENSITY = floatPreferencesKey("atm_card_border_intensity")
@@ -88,28 +81,16 @@ class UserPreferencesRepository(private val context: Context) {
         val ATM_GRAPH_SPACE_PHYSICS = booleanPreferencesKey("atm_graph_space_physics")
         val ATM_WHAT_IF_ENABLED = booleanPreferencesKey("atm_what_if_enabled")
         val ATM_FORCE_DEX_MODE = booleanPreferencesKey("atm_force_dex_mode")
-        val ATM_LANGUAGE = stringPreferencesKey("atm_language")
 
         val AI_PROVIDER = stringPreferencesKey("ai_provider")
-        val GEMINI_API_KEY = stringPreferencesKey("gemini_api_key")
-        val GEMINI_MODEL = stringPreferencesKey("gemini_model")
         val OPENAI_API_KEY = stringPreferencesKey("openai_api_key")
         val OPENAI_MODEL = stringPreferencesKey("openai_model")
-
-        val TELEGRAM_BOT_TOKEN = stringPreferencesKey("telegram_bot_token")
-        val TELEGRAM_CHAT_ID = stringPreferencesKey("telegram_chat_id")
 
         val NOTIF_ENABLED = booleanPreferencesKey("notif_enabled")
         val NOTIF_HOUR = intPreferencesKey("notif_hour")
         val NOTIF_MINUTE = intPreferencesKey("notif_minute")
-        val NOTIF_QUIET_ENABLED = booleanPreferencesKey("notif_quiet_enabled")
         val NOTIF_QUIET_START = intPreferencesKey("notif_quiet_start")
-        val NOTIF_QUIET_START_MINUTE = intPreferencesKey("notif_quiet_start_minute")
         val NOTIF_QUIET_END = intPreferencesKey("notif_quiet_end")
-        val NOTIF_QUIET_END_MINUTE = intPreferencesKey("notif_quiet_end_minute")
-        val NOTIF_VIBRATE = booleanPreferencesKey("notif_vibrate")
-        val NOTIF_HIGH_PRIORITY = booleanPreferencesKey("notif_high_priority")
-        val NOTIF_TASK_REMINDERS = booleanPreferencesKey("notif_task_reminders")
         val NOTIF_SOUND_URI = stringPreferencesKey("notif_sound_uri")
 
         val MUSIC_SAF_URIS = stringSetPreferencesKey("music_saf_uris")
@@ -125,7 +106,7 @@ class UserPreferencesRepository(private val context: Context) {
 
     val profileFlow: Flow<UserProfile> = context.dataStore.data.map { p ->
         UserProfile(
-            name = p[Keys.PROFILE_NAME] ?: "",
+            name = p[Keys.PROFILE_NAME] ?: "Вова",
             weightKg = p[Keys.PROFILE_WEIGHT] ?: "",
             targetWeightKg = p[Keys.PROFILE_TARGET_WEIGHT] ?: "",
             heightCm = p[Keys.PROFILE_HEIGHT] ?: "",
@@ -140,8 +121,7 @@ class UserPreferencesRepository(private val context: Context) {
             dailyGoalMinutes = p[Keys.FOCUS_DAILY_GOAL_MIN] ?: 90,
             stopOnMinimize = p[Keys.FOCUS_STOP_ON_MINIMIZE] ?: true,
             gradientBrightness = (p[Keys.FOCUS_GRADIENT_BRIGHTNESS] ?: 0.15f).coerceIn(0.05f, 1.0f),
-            focusFlashBoostPercent = (p[Keys.FOCUS_FLASH_BOOST_PERCENT] ?: 50).coerceIn(0, 200),
-            doNotDisturbInFocus = p[Keys.FOCUS_DND_IN_FOCUS] ?: false
+            focusFlashBoostPercent = (p[Keys.FOCUS_FLASH_BOOST_PERCENT] ?: 50).coerceIn(0, 200)
         )
     }
 
@@ -161,8 +141,6 @@ class UserPreferencesRepository(private val context: Context) {
             cardCornerRadiusDp = p[Keys.ATM_CARD_CORNER_DP] ?: 24,
             highContrastCards = p[Keys.ATM_HIGH_CONTRAST_CARDS] ?: false,
             softShadowsEnabled = p[Keys.ATM_SOFT_SHADOWS] ?: true,
-            cardShadowIntensity = (p[Keys.ATM_CARD_SHADOW_INTENSITY]
-                ?: if (p[Keys.ATM_SOFT_SHADOWS] == false) 0f else 0.6f).coerceIn(0f, 1f),
             cardColorArgb = p[Keys.ATM_CARD_COLOR],
             cardBrightness = (p[Keys.ATM_CARD_BRIGHTNESS] ?: 0.55f).coerceIn(0f, 1f),
             cardBorderIntensity = (p[Keys.ATM_CARD_BORDER_INTENSITY] ?: 0.35f).coerceIn(0f, 1f),
@@ -180,25 +158,14 @@ class UserPreferencesRepository(private val context: Context) {
             focusGradientSpeed = (p[Keys.ATM_FOCUS_GRADIENT_SPEED] ?: 0.65f).coerceIn(0.1f, 2.5f),
             focusAmoledBlack = p[Keys.ATM_FOCUS_AMOLED] ?: true,
             focusBgImageUri = p[Keys.ATM_FOCUS_BG_IMAGE_URI],
-            graphSpacePhysicsEnabled = p[Keys.ATM_GRAPH_SPACE_PHYSICS] ?: false,
-            whatIfEnabled = p[Keys.ATM_WHAT_IF_ENABLED] ?: false,
-            forceDeXMode = p[Keys.ATM_FORCE_DEX_MODE] ?: false,
-            appLanguage = p[Keys.ATM_LANGUAGE] ?: "ru"
+            graphSpacePhysicsEnabled = p[Keys.ATM_GRAPH_SPACE_PHYSICS] ?: true,
+            whatIfEnabled = p[Keys.ATM_WHAT_IF_ENABLED] ?: true,
+            forceDeXMode = p[Keys.ATM_FORCE_DEX_MODE] ?: false
         )
     }
 
     val aiProviderFlow: Flow<String> = context.dataStore.data.map { p ->
         p[Keys.AI_PROVIDER] ?: "GEMINI"
-    }
-
-    val geminiApiKeyFlow: Flow<String> = context.dataStore.data.map { p ->
-        p[Keys.GEMINI_API_KEY] ?: ""
-    }
-
-    val geminiModelFlow: Flow<String> = context.dataStore.data.map { p ->
-        (p[Keys.GEMINI_MODEL] ?: "gemini-2.5-flash").let {
-            if (it == "gemini-3.5-flash-lite") "gemini-2.5-flash" else it
-        }
     }
 
     val openAiApiKeyFlow: Flow<String> = context.dataStore.data.map { p ->
@@ -209,27 +176,13 @@ class UserPreferencesRepository(private val context: Context) {
         p[Keys.OPENAI_MODEL] ?: "gpt-4o-mini"
     }
 
-    val telegramBotTokenFlow: Flow<String> = context.dataStore.data.map { p ->
-        p[Keys.TELEGRAM_BOT_TOKEN] ?: ""
-    }
-
-    val telegramChatIdFlow: Flow<String> = context.dataStore.data.map { p ->
-        p[Keys.TELEGRAM_CHAT_ID] ?: ""
-    }
-
     val notificationSettingsFlow: Flow<NotificationSettings> = context.dataStore.data.map { p ->
         NotificationSettings(
             enabled = p[Keys.NOTIF_ENABLED] ?: false,
-            reminderHour = (p[Keys.NOTIF_HOUR] ?: 9).coerceIn(0, 23),
-            reminderMinute = (p[Keys.NOTIF_MINUTE] ?: 0).coerceIn(0, 59),
-            quietHoursEnabled = p[Keys.NOTIF_QUIET_ENABLED] ?: true,
-            quietStartHour = (p[Keys.NOTIF_QUIET_START] ?: 23).coerceIn(0, 23),
-            quietStartMinute = (p[Keys.NOTIF_QUIET_START_MINUTE] ?: 0).coerceIn(0, 59),
-            quietEndHour = (p[Keys.NOTIF_QUIET_END] ?: 7).coerceIn(0, 23),
-            quietEndMinute = (p[Keys.NOTIF_QUIET_END_MINUTE] ?: 0).coerceIn(0, 59),
-            vibrateEnabled = p[Keys.NOTIF_VIBRATE] ?: true,
-            highPriorityEnabled = p[Keys.NOTIF_HIGH_PRIORITY] ?: true,
-            taskRemindersEnabled = p[Keys.NOTIF_TASK_REMINDERS] ?: true,
+            reminderHour = p[Keys.NOTIF_HOUR] ?: 9,
+            reminderMinute = p[Keys.NOTIF_MINUTE] ?: 0,
+            quietStartHour = p[Keys.NOTIF_QUIET_START] ?: 23,
+            quietEndHour = p[Keys.NOTIF_QUIET_END] ?: 7,
             soundUri = p[Keys.NOTIF_SOUND_URI]
         )
     }
@@ -288,27 +241,12 @@ class UserPreferencesRepository(private val context: Context) {
             p[Keys.FOCUS_STOP_ON_MINIMIZE] = settings.stopOnMinimize
             p[Keys.FOCUS_GRADIENT_BRIGHTNESS] = settings.gradientBrightness.coerceIn(0.05f, 1.0f)
             p[Keys.FOCUS_FLASH_BOOST_PERCENT] = settings.focusFlashBoostPercent.coerceIn(0, 200)
-            p[Keys.FOCUS_DND_IN_FOCUS] = settings.doNotDisturbInFocus
         }
     }
 
     suspend fun setAiProvider(providerId: String) {
         context.dataStore.edit { p ->
             p[Keys.AI_PROVIDER] = providerId
-        }
-    }
-
-    suspend fun setGeminiApiKey(apiKey: String) {
-        context.dataStore.edit { p ->
-            val trimmed = apiKey.trim()
-            if (trimmed.isEmpty()) p.remove(Keys.GEMINI_API_KEY)
-            else p[Keys.GEMINI_API_KEY] = trimmed
-        }
-    }
-
-    suspend fun setGeminiModel(model: String) {
-        context.dataStore.edit { p ->
-            p[Keys.GEMINI_MODEL] = model.trim().ifBlank { "gemini-2.5-flash" }
         }
     }
 
@@ -323,22 +261,6 @@ class UserPreferencesRepository(private val context: Context) {
     suspend fun setOpenAiModel(model: String) {
         context.dataStore.edit { p ->
             p[Keys.OPENAI_MODEL] = model.trim().ifBlank { "gpt-4o-mini" }
-        }
-    }
-
-    suspend fun setTelegramBotToken(token: String) {
-        context.dataStore.edit { p ->
-            val trimmed = token.trim()
-            if (trimmed.isEmpty()) p.remove(Keys.TELEGRAM_BOT_TOKEN)
-            else p[Keys.TELEGRAM_BOT_TOKEN] = trimmed
-        }
-    }
-
-    suspend fun setTelegramChatId(chatId: String) {
-        context.dataStore.edit { p ->
-            val trimmed = chatId.trim()
-            if (trimmed.isEmpty()) p.remove(Keys.TELEGRAM_CHAT_ID)
-            else p[Keys.TELEGRAM_CHAT_ID] = trimmed
         }
     }
 
@@ -365,9 +287,7 @@ class UserPreferencesRepository(private val context: Context) {
             p[Keys.ATM_AMOLED] = config.amoledBlackEnabled
             p[Keys.ATM_CARD_CORNER_DP] = config.cardCornerRadiusDp
             p[Keys.ATM_HIGH_CONTRAST_CARDS] = config.highContrastCards
-            val clampedShadow = config.cardShadowIntensity.coerceIn(0f, 1f)
-            p[Keys.ATM_CARD_SHADOW_INTENSITY] = clampedShadow
-            p[Keys.ATM_SOFT_SHADOWS] = clampedShadow > 0.02f
+            p[Keys.ATM_SOFT_SHADOWS] = config.softShadowsEnabled
 
             if (config.cardColorArgb != null) p[Keys.ATM_CARD_COLOR] = config.cardColorArgb else p.remove(Keys.ATM_CARD_COLOR)
             p[Keys.ATM_CARD_BRIGHTNESS] = config.cardBrightness.coerceIn(0f, 1f)
@@ -391,23 +311,16 @@ class UserPreferencesRepository(private val context: Context) {
             p[Keys.ATM_GRAPH_SPACE_PHYSICS] = config.graphSpacePhysicsEnabled
             p[Keys.ATM_WHAT_IF_ENABLED] = config.whatIfEnabled
             p[Keys.ATM_FORCE_DEX_MODE] = config.forceDeXMode
-            p[Keys.ATM_LANGUAGE] = if (config.appLanguage == "en") "en" else "ru"
         }
     }
 
     suspend fun updateNotifications(settings: NotificationSettings) {
         context.dataStore.edit { p ->
             p[Keys.NOTIF_ENABLED] = settings.enabled
-            p[Keys.NOTIF_HOUR] = settings.reminderHour.coerceIn(0, 23)
-            p[Keys.NOTIF_MINUTE] = settings.reminderMinute.coerceIn(0, 59)
-            p[Keys.NOTIF_QUIET_ENABLED] = settings.quietHoursEnabled
-            p[Keys.NOTIF_QUIET_START] = settings.quietStartHour.coerceIn(0, 23)
-            p[Keys.NOTIF_QUIET_START_MINUTE] = settings.quietStartMinute.coerceIn(0, 59)
-            p[Keys.NOTIF_QUIET_END] = settings.quietEndHour.coerceIn(0, 23)
-            p[Keys.NOTIF_QUIET_END_MINUTE] = settings.quietEndMinute.coerceIn(0, 59)
-            p[Keys.NOTIF_VIBRATE] = settings.vibrateEnabled
-            p[Keys.NOTIF_HIGH_PRIORITY] = settings.highPriorityEnabled
-            p[Keys.NOTIF_TASK_REMINDERS] = settings.taskRemindersEnabled
+            p[Keys.NOTIF_HOUR] = settings.reminderHour
+            p[Keys.NOTIF_MINUTE] = settings.reminderMinute
+            p[Keys.NOTIF_QUIET_START] = settings.quietStartHour
+            p[Keys.NOTIF_QUIET_END] = settings.quietEndHour
             if (settings.soundUri != null) {
                 p[Keys.NOTIF_SOUND_URI] = settings.soundUri
             } else {
@@ -515,7 +428,7 @@ class UserPreferencesRepository(private val context: Context) {
     suspend fun getSnapshotForExport(): Map<String, Any?> {
         val p = context.dataStore.data.first()
         return mapOf(
-            "profile_name" to (p[Keys.PROFILE_NAME] ?: ""),
+            "profile_name" to (p[Keys.PROFILE_NAME] ?: "Вова"),
             "profile_weight" to (p[Keys.PROFILE_WEIGHT] ?: ""),
             "profile_target_weight" to (p[Keys.PROFILE_TARGET_WEIGHT] ?: ""),
             "profile_height" to (p[Keys.PROFILE_HEIGHT] ?: ""),
@@ -526,7 +439,6 @@ class UserPreferencesRepository(private val context: Context) {
             "focus_stop_on_minimize" to (p[Keys.FOCUS_STOP_ON_MINIMIZE] ?: true),
             "focus_gradient_brightness" to (p[Keys.FOCUS_GRADIENT_BRIGHTNESS] ?: 0.15f),
             "focus_flash_boost_percent" to (p[Keys.FOCUS_FLASH_BOOST_PERCENT] ?: 50),
-            "focus_dnd_in_focus" to (p[Keys.FOCUS_DND_IN_FOCUS] ?: false),
             "atm_preset_id" to (p[Keys.ATM_PRESET_ID] ?: "graphite_lavender"),
             "atm_custom_accent" to p[Keys.ATM_CUSTOM_ACCENT],
             "atm_fluid_intensity" to (p[Keys.ATM_FLUID_INTENSITY] ?: 0.75f),
@@ -540,8 +452,6 @@ class UserPreferencesRepository(private val context: Context) {
             "atm_card_corner_dp" to (p[Keys.ATM_CARD_CORNER_DP] ?: 24),
             "atm_high_contrast_cards" to (p[Keys.ATM_HIGH_CONTRAST_CARDS] ?: false),
             "atm_soft_shadows" to (p[Keys.ATM_SOFT_SHADOWS] ?: true),
-            "atm_card_shadow_intensity" to (p[Keys.ATM_CARD_SHADOW_INTENSITY]
-                ?: if (p[Keys.ATM_SOFT_SHADOWS] == false) 0f else 0.6f),
             "atm_card_color" to p[Keys.ATM_CARD_COLOR],
             "atm_card_brightness" to (p[Keys.ATM_CARD_BRIGHTNESS] ?: 0.55f),
             "atm_card_border_intensity" to (p[Keys.ATM_CARD_BORDER_INTENSITY] ?: 0.35f),
@@ -560,25 +470,16 @@ class UserPreferencesRepository(private val context: Context) {
             "atm_focus_gradient_speed" to (p[Keys.ATM_FOCUS_GRADIENT_SPEED] ?: 0.65f),
             "atm_focus_amoled" to (p[Keys.ATM_FOCUS_AMOLED] ?: true),
             "atm_focus_bg_image_uri" to p[Keys.ATM_FOCUS_BG_IMAGE_URI],
-            "atm_graph_space_physics" to (p[Keys.ATM_GRAPH_SPACE_PHYSICS] ?: false),
-            "atm_what_if_enabled" to (p[Keys.ATM_WHAT_IF_ENABLED] ?: false),
+            "atm_graph_space_physics" to (p[Keys.ATM_GRAPH_SPACE_PHYSICS] ?: true),
+            "atm_what_if_enabled" to (p[Keys.ATM_WHAT_IF_ENABLED] ?: true),
             "atm_force_dex_mode" to (p[Keys.ATM_FORCE_DEX_MODE] ?: false),
-            "atm_language" to (p[Keys.ATM_LANGUAGE] ?: "ru"),
             "ai_provider" to (p[Keys.AI_PROVIDER] ?: "GEMINI"),
-            "gemini_model" to (p[Keys.GEMINI_MODEL] ?: "gemini-2.5-flash"),
             "openai_model" to (p[Keys.OPENAI_MODEL] ?: "gpt-4o-mini"),
-            "telegram_chat_id" to (p[Keys.TELEGRAM_CHAT_ID] ?: ""),
             "notif_enabled" to (p[Keys.NOTIF_ENABLED] ?: false),
             "notif_hour" to (p[Keys.NOTIF_HOUR] ?: 9),
             "notif_minute" to (p[Keys.NOTIF_MINUTE] ?: 0),
-            "notif_quiet_enabled" to (p[Keys.NOTIF_QUIET_ENABLED] ?: true),
             "notif_quiet_start" to (p[Keys.NOTIF_QUIET_START] ?: 23),
-            "notif_quiet_start_minute" to (p[Keys.NOTIF_QUIET_START_MINUTE] ?: 0),
             "notif_quiet_end" to (p[Keys.NOTIF_QUIET_END] ?: 7),
-            "notif_quiet_end_minute" to (p[Keys.NOTIF_QUIET_END_MINUTE] ?: 0),
-            "notif_vibrate" to (p[Keys.NOTIF_VIBRATE] ?: true),
-            "notif_high_priority" to (p[Keys.NOTIF_HIGH_PRIORITY] ?: true),
-            "notif_task_reminders" to (p[Keys.NOTIF_TASK_REMINDERS] ?: true),
             "notif_sound_uri" to p[Keys.NOTIF_SOUND_URI],
             "custom_expense_cats" to (p[Keys.CUSTOM_EXPENSE_CATS]?.toList() ?: emptyList<String>()),
             "music_active_playlist_id" to (p[Keys.MUSIC_ACTIVE_PLAYLIST_ID] ?: -1L),

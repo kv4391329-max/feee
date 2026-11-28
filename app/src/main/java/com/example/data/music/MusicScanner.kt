@@ -45,7 +45,7 @@ class MusicScanner(private val context: Context) {
             val hasPerm = hasAudioPermission()
 
             if (hasPerm) {
-                runCatching { scanMediaStore(resultMap, existingByUri) }
+                scanMediaStore(resultMap, existingByUri)
             }
 
             safTreeUris.forEach { treeUriStr ->

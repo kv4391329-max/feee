@@ -66,33 +66,29 @@ class MusicController(private val context: Context) {
 
     private fun connectIfNeeded() {
         if (controllerFuture != null) return
-        runCatching {
-            val token = SessionToken(context, ComponentName(context, MusicPlaybackService::class.java))
-            val future = MediaController.Builder(context, token).buildAsync()
-            controllerFuture = future
-            future.addListener(
-                {
-                    runCatching {
-                        val controller = future.get()
-                        mediaController = controller
-                        controller.addListener(playerListener)
-                        val queued = pendingTracks
-                        if (!queued.isNullOrEmpty()) {
-                            pendingTracks = null
-                            applyMediaItemsAndPlay(controller, queued, pendingStartIndex)
-                        } else {
-                            syncStateFromPlayer(controller)
-                        }
-                        _state.update { it.copy(isConnected = true) }
-                    }.onFailure {
-                        controllerFuture = null
+        val token = SessionToken(context, ComponentName(context, MusicPlaybackService::class.java))
+        val future = MediaController.Builder(context, token).buildAsync()
+        controllerFuture = future
+        future.addListener(
+            {
+                runCatching {
+                    val controller = future.get()
+                    mediaController = controller
+                    controller.addListener(playerListener)
+                    val queued = pendingTracks
+                    if (!queued.isNullOrEmpty()) {
+                        pendingTracks = null
+                        applyMediaItemsAndPlay(controller, queued, pendingStartIndex)
+                    } else {
+                        syncStateFromPlayer(controller)
                     }
-                },
-                ContextCompat.getMainExecutor(context)
-            )
-        }.onFailure {
-            controllerFuture = null
-        }
+                    _state.update { it.copy(isConnected = true) }
+                }.onFailure {
+                    controllerFuture = null
+                }
+            },
+            ContextCompat.getMainExecutor(context)
+        )
     }
 
     private val playerListener = object : Player.Listener {

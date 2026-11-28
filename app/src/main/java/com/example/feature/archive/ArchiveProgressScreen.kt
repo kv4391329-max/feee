@@ -5,17 +5,14 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -41,12 +38,10 @@ import androidx.compose.ui.unit.dp
 import com.example.core.designsystem.EmptyStateCard
 import com.example.core.designsystem.GlassCard
 import com.example.core.designsystem.GlassChip
-import com.example.core.designsystem.LocalAppLanguage
 import com.example.core.designsystem.LocalMcTheme
 import com.example.core.designsystem.McIcons
 import com.example.core.designsystem.MonoTabularFontFamily
 import com.example.core.designsystem.SectionHeader
-import com.example.core.designsystem.tr
 import com.example.core.model.ArchiveItemType
 import com.example.core.model.ArchiveTimelineItem
 import com.example.data.repository.FocusProgressStats
@@ -63,7 +58,6 @@ fun ArchiveProgressScreen(
     modifier: Modifier = Modifier
 ) {
     val tokens = LocalMcTheme.current
-    val lang = LocalAppLanguage.current
     var activeTab by remember(initialTab) { mutableIntStateOf(initialTab) }
     var selectedType by remember { mutableStateOf<ArchiveItemType?>(null) }
 
@@ -72,34 +66,22 @@ fun ArchiveProgressScreen(
         else timeline.filter { it.type == selectedType }
     }
 
-    BoxWithConstraints(
+    LazyColumn(
         modifier = modifier.fillMaxSize(),
-        contentAlignment = Alignment.TopCenter
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        val isWide = maxWidth >= 820.dp
-
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .widthIn(max = 1280.dp),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
         item(key = "ap_header") {
             SectionHeader(
-                title = if (activeTab == 0) tr("Прогресс", "Progress") else tr("Архив", "Archive"),
-                subtitle = if (activeTab == 0) {
-                    tr("Статистика фокуса и динамика по дням", "Focus statistics & daily trend")
-                } else {
-                    tr("Хронологическая лента событий", "Chronological event feed")
-                }
+                title = if (activeTab == 0) "Progress" else "Archive",
+                subtitle = if (activeTab == 0) "Статистика фокуса и динамика по дням" else "Хронологическая лента событий"
             )
         }
 
         item(key = "ap_tabs") {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                GlassChip(label = tr("Прогресс", "Progress"), selected = activeTab == 0, onClick = { activeTab = 0 })
-                GlassChip(label = tr("Архив (${timeline.size})", "Archive (${timeline.size})"), selected = activeTab == 1, onClick = { activeTab = 1 })
+                GlassChip(label = "Progress", selected = activeTab == 0, onClick = { activeTab = 0 })
+                GlassChip(label = "Archive (${timeline.size})", selected = activeTab == 1, onClick = { activeTab = 1 })
             }
         }
 
@@ -172,8 +154,8 @@ fun ArchiveProgressScreen(
                 }
             }
 
-            val chart7dCard: @Composable (Modifier) -> Unit = { cardMod ->
-                GlassCard(elevated = true, modifier = cardMod) {
+            item(key = "prog_7d_chart") {
+                GlassCard(elevated = true, modifier = Modifier.fillMaxWidth()) {
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         val bars = stats.last7DaysMinutes
                         val weekAvg = (bars.sumOf { it.second } / 7L)
@@ -209,6 +191,7 @@ fun ArchiveProgressScreen(
                                 .fillMaxWidth()
                                 .height(144.dp)
                         ) {
+                            // Subtle Samsung Health horizontal reference lines
                             listOf(0.25f, 0.5f, 0.75f).forEach { frac ->
                                 val lineY = size.height * frac
                                 drawLine(
@@ -275,8 +258,8 @@ fun ArchiveProgressScreen(
                 }
             }
 
-            val heatmapCard: @Composable (Modifier) -> Unit = { cardMod ->
-                GlassCard(modifier = cardMod) {
+            item(key = "prog_heatmap") {
+                GlassCard(modifier = Modifier.fillMaxWidth()) {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -311,7 +294,7 @@ fun ArchiveProgressScreen(
                         Canvas(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(if (isWide) 144.dp else 114.dp)
+                                .height(114.dp)
                         ) {
                             val cols = 12
                             val rows = 7
@@ -337,39 +320,19 @@ fun ArchiveProgressScreen(
                     }
                 }
             }
-
-            if (isWide) {
-                item(key = "prog_wide_charts") {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(16.dp),
-                        verticalAlignment = Alignment.Top
-                    ) {
-                        chart7dCard(Modifier.weight(1f))
-                        heatmapCard(Modifier.weight(1f))
-                    }
-                }
-            } else {
-                item(key = "prog_7d_chart") {
-                    chart7dCard(Modifier.fillMaxWidth())
-                }
-                item(key = "prog_heatmap") {
-                    heatmapCard(Modifier.fillMaxWidth())
-                }
-            }
         } else {
             item(key = "arch_filters") {
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     item(key = "arch_all") {
                         GlassChip(
-                            label = tr("Все", "All"),
+                            label = "Все",
                             selected = selectedType == null,
                             onClick = { selectedType = null }
                         )
                     }
                     items(ArchiveItemType.entries, key = { it.name }) { t ->
                         GlassChip(
-                            label = t.displayLabel(lang),
+                            label = t.label,
                             selected = selectedType == t,
                             onClick = { selectedType = t }
                         )
@@ -381,47 +344,9 @@ fun ArchiveProgressScreen(
                 item(key = "arch_empty") {
                     EmptyStateCard(
                         icon = McIcons.Archive,
-                        title = tr("Архив пока пуст", "Archive is empty"),
-                        description = tr(
-                            "Здесь в реальном времени появляются завершённые фокус-сессии, проекты, идеи, заметки, вызовы, книги и достижения.",
-                            "Completed focus sessions, projects, events, notes, challenges, books and milestones appear here."
-                        )
+                        title = "Архив пока пуст",
+                        description = "Здесь в реальном времени появляются завершённые фокус-сессии, проекты, идеи, заметки, вызовы, книги и достижения."
                     )
-                }
-            } else if (isWide) {
-                val fmt = DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm")
-                val chunked = filteredTimeline.chunked(2)
-                items(chunked, key = { row -> "arch_row_${row.first().id}" }) { rowItems ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(16.dp),
-                        verticalAlignment = Alignment.Top
-                    ) {
-                        rowItems.forEach { item ->
-                            val dt = Instant.ofEpochMilli(item.timestampMillis)
-                                .atZone(ZoneId.systemDefault())
-                                .toLocalDateTime()
-                                .format(fmt)
-                            GlassCard(modifier = Modifier.weight(1f)) {
-                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween
-                                    ) {
-                                        Text(item.type.displayLabel(lang), style = MaterialTheme.typography.labelSmall, color = tokens.accent)
-                                        Text(dt, style = MaterialTheme.typography.labelSmall, color = tokens.textMuted)
-                                    }
-                                    Text(item.title, style = MaterialTheme.typography.titleMedium, color = tokens.textPrimary)
-                                    if (item.subtitle.isNotBlank()) {
-                                        Text(item.subtitle, style = MaterialTheme.typography.bodyMedium, color = tokens.textSecondary)
-                                    }
-                                }
-                            }
-                        }
-                        if (rowItems.size == 1) {
-                            Spacer(modifier = Modifier.weight(1f))
-                        }
-                    }
                 }
             } else {
                 val fmt = DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm")
@@ -436,7 +361,7 @@ fun ArchiveProgressScreen(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
-                                Text(item.type.displayLabel(lang), style = MaterialTheme.typography.labelSmall, color = tokens.accent)
+                                Text(item.type.label, style = MaterialTheme.typography.labelSmall, color = tokens.accent)
                                 Text(dt, style = MaterialTheme.typography.labelSmall, color = tokens.textMuted)
                             }
                             Text(item.title, style = MaterialTheme.typography.titleMedium, color = tokens.textPrimary)
@@ -447,7 +372,6 @@ fun ArchiveProgressScreen(
                     }
                 }
             }
-        }
         }
     }
 }

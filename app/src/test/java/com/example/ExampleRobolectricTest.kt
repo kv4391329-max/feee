@@ -164,8 +164,7 @@ class ExampleRobolectricTest {
                 forceDeXMode = true,
                 musicGradientSharpness = 0.92f,
                 musicAudioReactivity = 1.25f,
-                graphSpacePhysicsEnabled = false,
-                cardShadowIntensity = 0.85f
+                graphSpacePhysicsEnabled = false
             )
         )
         prefs.updateFocusSettings(
@@ -181,17 +180,6 @@ class ExampleRobolectricTest {
         assertTrue(prefJson.getBoolean("atm_force_dex_mode"))
         assertEquals(0.92, prefJson.getDouble("atm_music_gradient_sharpness"), 0.01)
         assertEquals(false, prefJson.getBoolean("atm_graph_space_physics"))
-        assertEquals(0.85, prefJson.getDouble("atm_card_shadow_intensity"), 0.01)
-        assertEquals(false, com.example.core.model.AtmosphereConfig().amoledBlackEnabled)
-        assertEquals(false, com.example.core.model.AtmosphereConfig().graphSpacePhysicsEnabled)
-        assertEquals(0.6f, com.example.core.model.AtmosphereConfig().cardShadowIntensity, 0.001f)
-        assertEquals("", com.example.core.model.UserProfile().name)
-        assertEquals("", com.example.core.model.UserProfile().weightKg)
-        assertEquals("", com.example.core.model.UserProfile().heightCm)
-        assertEquals(false, com.example.core.model.AtmosphereConfig().whatIfEnabled)
-        assertEquals("ru", com.example.core.model.AtmosphereConfig().appLanguage)
-        assertEquals(false, prefs.atmosphereFlow.first().whatIfEnabled)
-        assertEquals("ru", prefs.atmosphereFlow.first().appLanguage)
         assertEquals(140, prefJson.getInt("focus_flash_boost_percent"))
         assertEquals(50, com.example.core.model.FocusSettings().focusFlashBoostPercent)
         db.close()
@@ -218,12 +206,8 @@ class ExampleRobolectricTest {
         val helper = androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory().create(config)
         val rawDb = helper.writableDatabase
         AppDatabase.MIGRATION_3_4.migrate(rawDb)
-        AppDatabase.MIGRATION_4_5.migrate(rawDb)
         rawDb.query("SELECT name FROM sqlite_master WHERE type='table' AND name='reminders'").use { c ->
             assertEquals(1, c.count)
-        }
-        rawDb.query("SELECT notifyEnabled, notifyHour, notifyMinute FROM reminders LIMIT 1").use { c ->
-            assertEquals(3, c.columnCount)
         }
         rawDb.close()
         helper.close()
@@ -242,10 +226,7 @@ class ExampleRobolectricTest {
                 notes = "Финальная проверка",
                 dueEpochDay = LocalDate.now().toEpochDay(),
                 priority = 2,
-                isDone = false,
-                notifyEnabled = true,
-                notifyHour = 14,
-                notifyMinute = 35
+                isDone = false
             )
         )
         val snapshot = backup.buildFullJsonSnapshot()
@@ -258,9 +239,6 @@ class ExampleRobolectricTest {
         assertEquals(1, restored.size)
         assertEquals("Сдать отчёт", restored.first().title)
         assertEquals(2, restored.first().priority)
-        assertEquals(true, restored.first().notifyEnabled)
-        assertEquals(14, restored.first().notifyHour)
-        assertEquals(35, restored.first().notifyMinute)
 
         val aiSnapshot = com.example.core.ai.AiContextBuilder.build(
             profile = com.example.core.model.UserProfile(name = "Вова"),
@@ -489,369 +467,119 @@ class ExampleRobolectricTest {
     }
 
     @Test
-    fun roomOpenValidatesMigrationsFromV1V2V3AndV4ToV5() = runBlocking {
-        val context = ApplicationProvider.getApplicationContext<Context>()
+    fun evaluateBetaAccessEnforcesUidActiveAndExpiry() {
+        val now = 1_750_000_000_000L
+        val uid = "tester_uid_123"
+        val email = "tester@example.com"
 
-        fun createLegacyDb(dbName: String, version: Int, onCreateSql: (androidx.sqlite.db.SupportSQLiteDatabase) -> Unit) {
-            context.deleteDatabase(dbName)
-            val cfg = androidx.sqlite.db.SupportSQLiteOpenHelper.Configuration.builder(context)
-                .name(dbName)
-                .callback(object : androidx.sqlite.db.SupportSQLiteOpenHelper.Callback(version) {
-                    override fun onCreate(db: androidx.sqlite.db.SupportSQLiteDatabase) = onCreateSql(db)
-                    override fun onUpgrade(db: androidx.sqlite.db.SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
-                })
-                .build()
-            val helper = androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory().create(cfg)
-            helper.writableDatabase.close()
-            helper.close()
-        }
+        val granted = com.example.core.auth.evaluateBetaAccess(
+            authUid = uid,
+            email = email,
+            parsed = com.example.core.auth.BetaAccessParsedDoc(
+                docId = uid,
+                exists = true,
+                docUid = uid,
+                active = true,
+                expiresAtMillis = now + 3_600_000L
+            ),
+            nowMillis = now
+        )
+        assertTrue(granted is com.example.core.auth.BetaAccessStatus.Granted)
 
-        fun execV1Tables(db: androidx.sqlite.db.SupportSQLiteDatabase) {
-            db.execSQL("CREATE TABLE IF NOT EXISTS `focus_sessions` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `startTimeMillis` INTEGER NOT NULL, `endTimeMillis` INTEGER NOT NULL, `durationSeconds` INTEGER NOT NULL, `epochDay` INTEGER NOT NULL, `presetId` TEXT NOT NULL, `note` TEXT NOT NULL)")
-            db.execSQL("CREATE TABLE IF NOT EXISTS `projects` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `title` TEXT NOT NULL, `description` TEXT NOT NULL, `category` TEXT NOT NULL, `createdAtMillis` INTEGER NOT NULL, `targetEpochDay` INTEGER, `budgetNeeded` REAL NOT NULL, `budgetInvested` REAL NOT NULL, `currency` TEXT NOT NULL, `isArchived` INTEGER NOT NULL)")
-            db.execSQL("CREATE TABLE IF NOT EXISTS `project_milestones` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `projectId` INTEGER NOT NULL, `title` TEXT NOT NULL, `isDone` INTEGER NOT NULL, `orderIndex` INTEGER NOT NULL, FOREIGN KEY(`projectId`) REFERENCES `projects`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )")
-            db.execSQL("CREATE INDEX IF NOT EXISTS `index_project_milestones_projectId` ON `project_milestones` (`projectId`)")
-            db.execSQL("CREATE TABLE IF NOT EXISTS `project_actions` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `projectId` INTEGER NOT NULL, `title` TEXT NOT NULL, `dueEpochDay` INTEGER, `isDone` INTEGER NOT NULL, FOREIGN KEY(`projectId`) REFERENCES `projects`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )")
-            db.execSQL("CREATE INDEX IF NOT EXISTS `index_project_actions_projectId` ON `project_actions` (`projectId`)")
-            db.execSQL("CREATE TABLE IF NOT EXISTS `project_notes` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `projectId` INTEGER NOT NULL, `title` TEXT NOT NULL, `content` TEXT NOT NULL, `materialLink` TEXT NOT NULL, `updatedAtMillis` INTEGER NOT NULL, FOREIGN KEY(`projectId`) REFERENCES `projects`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )")
-            db.execSQL("CREATE INDEX IF NOT EXISTS `index_project_notes_projectId` ON `project_notes` (`projectId`)")
-            db.execSQL("CREATE TABLE IF NOT EXISTS `project_expenses` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `projectId` INTEGER NOT NULL, `title` TEXT NOT NULL, `amount` REAL NOT NULL, `category` TEXT NOT NULL, `createdAtMillis` INTEGER NOT NULL, FOREIGN KEY(`projectId`) REFERENCES `projects`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )")
-            db.execSQL("CREATE INDEX IF NOT EXISTS `index_project_expenses_projectId` ON `project_expenses` (`projectId`)")
-            db.execSQL("CREATE TABLE IF NOT EXISTS `ideas` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `title` TEXT NOT NULL, `body` TEXT NOT NULL, `category` TEXT NOT NULL, `imageUri` TEXT, `linkUrl` TEXT NOT NULL, `createdAtMillis` INTEGER NOT NULL)")
-            db.execSQL("CREATE TABLE IF NOT EXISTS `knowledge_notes` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `title` TEXT NOT NULL, `content` TEXT NOT NULL, `sources` TEXT NOT NULL, `createdAtMillis` INTEGER NOT NULL, `updatedAtMillis` INTEGER NOT NULL)")
-            db.execSQL("CREATE TABLE IF NOT EXISTS `books` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `title` TEXT NOT NULL, `author` TEXT NOT NULL, `rating` INTEGER NOT NULL, `finishedEpochDay` INTEGER NOT NULL, `notes` TEXT NOT NULL, `createdAtMillis` INTEGER NOT NULL)")
-            db.execSQL("CREATE TABLE IF NOT EXISTS `wishlist_items` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `title` TEXT NOT NULL, `type` TEXT NOT NULL, `notes` TEXT NOT NULL, `isFulfilled` INTEGER NOT NULL, `fulfilledAtMillis` INTEGER, `createdAtMillis` INTEGER NOT NULL)")
-            db.execSQL("CREATE TABLE IF NOT EXISTS `challenges` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `title` TEXT NOT NULL, `description` TEXT NOT NULL, `totalDays` INTEGER NOT NULL, `dailyTarget` TEXT NOT NULL, `reminderEnabled` INTEGER NOT NULL, `reminderHour` INTEGER NOT NULL, `reminderMinute` INTEGER NOT NULL, `createdAtMillis` INTEGER NOT NULL)")
-            db.execSQL("CREATE TABLE IF NOT EXISTS `challenge_days` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `challengeId` INTEGER NOT NULL, `epochDay` INTEGER NOT NULL, `isCompleted` INTEGER NOT NULL, `note` TEXT NOT NULL, FOREIGN KEY(`challengeId`) REFERENCES `challenges`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )")
-            db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_challenge_days_challengeId_epochDay` ON `challenge_days` (`challengeId`, `epochDay`)")
-            db.execSQL("CREATE TABLE IF NOT EXISTS `habits` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `title` TEXT NOT NULL, `category` TEXT NOT NULL, `createdAtMillis` INTEGER NOT NULL)")
-            db.execSQL("CREATE TABLE IF NOT EXISTS `habit_logs` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `habitId` INTEGER NOT NULL, `epochDay` INTEGER NOT NULL, `isCompleted` INTEGER NOT NULL, FOREIGN KEY(`habitId`) REFERENCES `habits`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )")
-            db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_habit_logs_habitId_epochDay` ON `habit_logs` (`habitId`, `epochDay`)")
-            db.execSQL("CREATE TABLE IF NOT EXISTS `finance_transactions` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `title` TEXT NOT NULL, `amount` REAL NOT NULL, `currency` TEXT NOT NULL, `isIncome` INTEGER NOT NULL, `category` TEXT NOT NULL, `note` TEXT NOT NULL, `timestampMillis` INTEGER NOT NULL)")
-            db.execSQL("CREATE TABLE IF NOT EXISTS `assets` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `name` TEXT NOT NULL, `category` TEXT NOT NULL, `estimatedValue` REAL NOT NULL, `currency` TEXT NOT NULL, `note` TEXT NOT NULL, `updatedAtMillis` INTEGER NOT NULL)")
-            db.execSQL("CREATE TABLE IF NOT EXISTS `work_info` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `workplace` TEXT NOT NULL, `roleFormat` TEXT NOT NULL, `scheduleText` TEXT NOT NULL, `note` TEXT NOT NULL, `updatedAtMillis` INTEGER NOT NULL)")
-            db.execSQL("CREATE TABLE IF NOT EXISTS `video_telegram_drafts` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `title` TEXT NOT NULL, `recordedAtMillis` INTEGER NOT NULL, `notes` TEXT NOT NULL, `isSent` INTEGER NOT NULL)")
-            db.execSQL("CREATE TABLE IF NOT EXISTS `audio_tracks` (`uri` TEXT NOT NULL, `title` TEXT NOT NULL, `artist` TEXT NOT NULL, `album` TEXT NOT NULL, `durationMs` INTEGER NOT NULL, `artCachePath` TEXT, `addedAtMillis` INTEGER NOT NULL, PRIMARY KEY(`uri`))")
-            db.execSQL("CREATE TABLE IF NOT EXISTS `playlists` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `name` TEXT NOT NULL, `createdAtMillis` INTEGER NOT NULL)")
-            db.execSQL("CREATE TABLE IF NOT EXISTS `playlist_tracks` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `playlistId` INTEGER NOT NULL, `trackUri` TEXT NOT NULL, `orderIndex` INTEGER NOT NULL, FOREIGN KEY(`playlistId`) REFERENCES `playlists`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )")
-            db.execSQL("CREATE INDEX IF NOT EXISTS `index_playlist_tracks_playlistId` ON `playlist_tracks` (`playlistId`)")
-            db.execSQL("CREATE INDEX IF NOT EXISTS `index_playlist_tracks_trackUri` ON `playlist_tracks` (`trackUri`)")
-        }
+        val grantedManualConsoleDoc = com.example.core.auth.evaluateBetaAccess(
+            authUid = uid,
+            email = email,
+            parsed = com.example.core.auth.BetaAccessParsedDoc(
+                docId = uid,
+                exists = true,
+                docUid = null,
+                active = true,
+                expiresAtMillis = now + 1_000L
+            ),
+            nowMillis = now
+        )
+        assertTrue(grantedManualConsoleDoc is com.example.core.auth.BetaAccessStatus.Granted)
 
-        // 1 -> 6
-        val db1Name = "room_full_mig_1_6.db"
-        createLegacyDb(db1Name, 1) { db ->
-            execV1Tables(db)
-            db.execSQL("INSERT INTO ideas (id, title, body, category, imageUri, linkUrl, createdAtMillis) VALUES (1, 'v1', 'body', 'Cat', NULL, '', 1728000000000)")
-        }
-        val migrated1To6 = Room.databaseBuilder(context, AppDatabase::class.java, db1Name)
-            .addMigrations(AppDatabase.MIGRATION_1_2, AppDatabase.MIGRATION_2_3, AppDatabase.MIGRATION_3_4, AppDatabase.MIGRATION_4_5, AppDatabase.MIGRATION_5_6)
-            .allowMainThreadQueries()
-            .build()
-        assertEquals(1, migrated1To6.ideaDao().getAllOnce().size)
-        assertTrue(migrated1To6.reminderDao().getAllOnce().isEmpty())
-        assertTrue(migrated1To6.healthDao().getWeightEntriesOnce().isEmpty())
-        assertTrue(migrated1To6.healthDao().getBadHabitsOnce().isEmpty())
-        migrated1To6.close()
-        context.deleteDatabase(db1Name)
+        val blockedInactive = com.example.core.auth.evaluateBetaAccess(
+            authUid = uid,
+            email = email,
+            parsed = com.example.core.auth.BetaAccessParsedDoc(
+                docId = uid,
+                exists = true,
+                docUid = uid,
+                active = false,
+                expiresAtMillis = now + 3_600_000L,
+                reason = "Доступ отозван"
+            ),
+            nowMillis = now
+        )
+        assertTrue(blockedInactive is com.example.core.auth.BetaAccessStatus.Blocked)
+        assertEquals("Доступ отозван", (blockedInactive as com.example.core.auth.BetaAccessStatus.Blocked).reason)
 
-        // 2 -> 6
-        val db2Name = "room_full_mig_2_6.db"
-        createLegacyDb(db2Name, 2) { db ->
-            execV1Tables(db)
-            AppDatabase.MIGRATION_1_2.migrate(db)
-            db.execSQL("INSERT INTO ideas (id, title, body, category, imageUri, linkUrl, createdAtMillis) VALUES (2, 'v2', 'body', 'Cat', 'p.jpg', '', 1728000000000)")
-        }
-        val migrated2To6 = Room.databaseBuilder(context, AppDatabase::class.java, db2Name)
-            .addMigrations(AppDatabase.MIGRATION_1_2, AppDatabase.MIGRATION_2_3, AppDatabase.MIGRATION_3_4, AppDatabase.MIGRATION_4_5, AppDatabase.MIGRATION_5_6)
-            .allowMainThreadQueries()
-            .build()
-        assertEquals(1, migrated2To6.ideaDao().getAllOnce().size)
-        assertTrue(migrated2To6.whatIfDao().getScenariosOnce().isEmpty())
-        assertTrue(migrated2To6.reminderDao().getAllOnce().isEmpty())
-        migrated2To6.close()
-        context.deleteDatabase(db2Name)
+        val blockedUidMismatch = com.example.core.auth.evaluateBetaAccess(
+            authUid = uid,
+            email = email,
+            parsed = com.example.core.auth.BetaAccessParsedDoc(
+                docId = uid,
+                exists = true,
+                docUid = "another_uid",
+                active = true,
+                expiresAtMillis = now + 3_600_000L
+            ),
+            nowMillis = now
+        )
+        assertTrue(blockedUidMismatch is com.example.core.auth.BetaAccessStatus.Blocked)
 
-        // 3 -> 6
-        val db3Name = "room_full_mig_3_6.db"
-        createLegacyDb(db3Name, 3) { db ->
-            execV1Tables(db)
-            AppDatabase.MIGRATION_1_2.migrate(db)
-            AppDatabase.MIGRATION_2_3.migrate(db)
-        }
-        val migrated3To6 = Room.databaseBuilder(context, AppDatabase::class.java, db3Name)
-            .addMigrations(AppDatabase.MIGRATION_1_2, AppDatabase.MIGRATION_2_3, AppDatabase.MIGRATION_3_4, AppDatabase.MIGRATION_4_5, AppDatabase.MIGRATION_5_6)
-            .allowMainThreadQueries()
-            .build()
-        assertTrue(migrated3To6.reminderDao().getAllOnce().isEmpty())
-        migrated3To6.close()
-        context.deleteDatabase(db3Name)
+        val expired = com.example.core.auth.evaluateBetaAccess(
+            authUid = uid,
+            email = email,
+            parsed = com.example.core.auth.BetaAccessParsedDoc(
+                docId = uid,
+                exists = true,
+                docUid = uid,
+                active = true,
+                expiresAtMillis = now - 1L
+            ),
+            nowMillis = now
+        )
+        assertTrue(expired is com.example.core.auth.BetaAccessStatus.Expired)
 
-        // 4 -> 6
-        val db4Name = "room_full_mig_4_6.db"
-        createLegacyDb(db4Name, 4) { db ->
-            execV1Tables(db)
-            AppDatabase.MIGRATION_1_2.migrate(db)
-            AppDatabase.MIGRATION_2_3.migrate(db)
-            AppDatabase.MIGRATION_3_4.migrate(db)
-        }
-        val migrated4To6 = Room.databaseBuilder(context, AppDatabase::class.java, db4Name)
-            .addMigrations(AppDatabase.MIGRATION_1_2, AppDatabase.MIGRATION_2_3, AppDatabase.MIGRATION_3_4, AppDatabase.MIGRATION_4_5, AppDatabase.MIGRATION_5_6)
-            .allowMainThreadQueries()
-            .build()
-        migrated4To6.reminderDao().upsert(
-            com.example.data.local.ReminderEntity(
-                title = "v5 reminder",
-                notifyEnabled = true,
-                notifyHour = 18,
-                notifyMinute = 45
-            )
+        val expiredMissingTimestamp = com.example.core.auth.evaluateBetaAccess(
+            authUid = uid,
+            email = email,
+            parsed = com.example.core.auth.BetaAccessParsedDoc(
+                docId = uid,
+                exists = true,
+                docUid = uid,
+                active = true,
+                expiresAtMillis = null
+            ),
+            nowMillis = now
         )
-        val r5 = migrated4To6.reminderDao().getAllOnce().first()
-        assertEquals(true, r5.notifyEnabled)
-        assertEquals(18, r5.notifyHour)
-        assertEquals(45, r5.notifyMinute)
+        assertTrue(expiredMissingTimestamp is com.example.core.auth.BetaAccessStatus.Expired)
 
-        val todayEpoch = LocalDate.now().toEpochDay()
-        val badHabitId = migrated4To6.healthDao().upsertBadHabit(
-            com.example.data.local.BadHabitEntity(title = "Сахар", quitEpochDay = todayEpoch)
+        val noAccess = com.example.core.auth.evaluateBetaAccess(
+            authUid = uid,
+            email = email,
+            parsed = com.example.core.auth.BetaAccessParsedDoc(
+                docId = uid,
+                exists = false
+            ),
+            nowMillis = now
         )
-        migrated4To6.healthDao().upsertBadHabitLog(
-            com.example.data.local.BadHabitLogEntity(habitId = badHabitId, epochDay = todayEpoch, relapsed = false)
-        )
-        migrated4To6.healthDao().upsertDailyActivity(
-            com.example.data.local.DailyActivityEntity(epochDay = todayEpoch, activityType = "Бег", durationMinutes = 45, steps = 8200, intensity = 4)
-        )
-        migrated4To6.healthDao().upsertDailySleep(
-            com.example.data.local.DailySleepEntity(epochDay = todayEpoch, sleepHours = 7.5, qualityRating = 4)
-        )
-        assertEquals(1, migrated4To6.healthDao().getBadHabitsOnce().size)
-        assertEquals(1, migrated4To6.healthDao().getBadHabitLogsOnce().size)
-        assertEquals(45, migrated4To6.healthDao().getDailyActivitiesOnce().first().durationMinutes)
-        assertEquals(7.5, migrated4To6.healthDao().getDailySleepsOnce().first().sleepHours, 0.01)
-        migrated4To6.close()
-        context.deleteDatabase(db4Name)
-        Unit
-    }
+        assertTrue(noAccess is com.example.core.auth.BetaAccessStatus.NoAccess)
 
-    @Test
-    fun mainActivityLaunchesWithoutCrashing() {
-        val app = ApplicationProvider.getApplicationContext<android.app.Application>()
-        android.provider.Settings.Global.putFloat(
-            app.contentResolver,
-            android.provider.Settings.Global.ANIMATOR_DURATION_SCALE,
-            0f
+        val unauthenticated = com.example.core.auth.evaluateBetaAccess(
+            authUid = " ",
+            email = null,
+            parsed = com.example.core.auth.BetaAccessParsedDoc(
+                docId = uid,
+                exists = true,
+                active = true,
+                expiresAtMillis = now + 1_000L
+            ),
+            nowMillis = now
         )
-        val serviceController = org.robolectric.Robolectric.buildService(
-            com.example.data.music.MusicPlaybackService::class.java
-        ).create()
-        val binder = serviceController.get().onBind(
-            android.content.Intent("androidx.media3.session.MediaSessionService")
-        )
-        org.robolectric.Shadows.shadowOf(app).setComponentNameAndServiceForBindService(
-            android.content.ComponentName(app, com.example.data.music.MusicPlaybackService::class.java),
-            binder
-        )
-        val controller = org.robolectric.Robolectric.buildActivity(MainActivity::class.java).setup()
-        val activity = controller.get()
-        assertTrue(!activity.isFinishing)
-        controller.pause().stop().destroy()
-        serviceController.destroy()
-    }
-
-    @Test
-    fun configureAppCheckHandlesLaunchSafely() {
-        val context = ApplicationProvider.getApplicationContext<Context>()
-        com.example.core.ai.configureAppCheck(context, null)
-    }
-
-    @Test
-    fun telegramFormattingMediaStorageAndApkUrlResolverWorkCorrectly() {
-        assertEquals(
-            "@my_channel",
-            com.example.core.network.TelegramBotClient.resolveChatId("https://t.me/my_channel/", "")
-        )
-        assertEquals(
-            "-100987654321",
-            com.example.core.network.TelegramBotClient.resolveChatId("-100987654321", "@fallback")
-        )
-        assertEquals(
-            "@fallback",
-            com.example.core.network.TelegramBotClient.resolveChatId("", "t.me/fallback")
-        )
-        assertEquals(
-            "@my_chan",
-            com.example.core.network.TelegramBotClient.resolveChatId("https://t.me/s/my_chan?single", "")
-        )
-        assertEquals(
-            "-1001234567",
-            com.example.core.network.TelegramBotClient.resolveChatId("https://t.me/c/1234567/8", "")
-        )
-        val post = com.example.core.network.TelegramBotClient.formatChannelPostText(
-            dateText = "27 нояб. 2026",
-            location = "Москва",
-            description = "Тестовая заметка"
-        )
-        assertTrue(post.contains("27 нояб. 2026 · Москва"))
-        assertTrue(post.contains("Тестовая заметка"))
-
-        assertTrue(com.example.data.local.LocalMediaStorage.isVideoRef("timeline_photos/vid_123.mp4"))
-        assertEquals(false, com.example.data.local.LocalMediaStorage.isVideoRef("timeline_photos/tl_123.jpg"))
-        assertEquals(
-            "timeline_photos/a.mp4",
-            com.example.data.local.LocalMediaStorage.sanitizeBackupRelativePath("timeline_photos/a.mp4")
-        )
-        assertEquals(
-            null,
-            com.example.data.local.LocalMediaStorage.sanitizeBackupRelativePath("../secret.txt")
-        )
-
-        assertEquals(
-            "https://github.com/user/main/releases/latest/download/MainCharacter-latest.apk",
-            com.example.feature.profile.resolveDirectApkOrReleaseUrl("https://github.com/user/main.git")
-        )
-        assertEquals(
-            "https://github.com/user/main/releases/latest/download/MainCharacter-latest.apk",
-            com.example.feature.profile.resolveDirectApkOrReleaseUrl("https://github.com/user/main/releases")
-        )
-    }
-
-    @Test
-    fun mergeKnowledgeNotesAppendsSmallerTextOnNewLineAndUpdatesWikilinks() = runBlocking {
-        val context = ApplicationProvider.getApplicationContext<Context>()
-        val db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java)
-            .allowMainThreadQueries()
-            .build()
-        val repo = CommandCenterRepository(db)
-
-        val longId = repo.upsertKnowledgeNote(
-            KnowledgeNoteEntity(
-                title = "Архитектура систем",
-                content = "Большая базовая заметка с подробным описанием принципов проектирования.",
-                sources = "Book A"
-            )
-        )
-        val shortId = repo.upsertKnowledgeNote(
-            KnowledgeNoteEntity(
-                title = "Паттерны",
-                content = "Краткий конспект",
-                sources = "Book B"
-            )
-        )
-        val refId = repo.upsertKnowledgeNote(
-            KnowledgeNoteEntity(
-                title = "Связанная заметка",
-                content = "Смотри также [[Паттерны]] для деталей."
-            )
-        )
-
-        val merged = repo.mergeKnowledgeNotes(shortId, longId)
-        assertTrue(merged != null)
-        assertEquals(longId, merged?.id)
-        assertEquals(
-            "Большая базовая заметка с подробным описанием принципов проектирования.\nКраткий конспект",
-            merged?.content
-        )
-        assertTrue(merged?.sources?.contains("Book A") == true)
-        assertTrue(merged?.sources?.contains("Book B") == true)
-
-        val allNotes = db.knowledgeDao().getAllOnce()
-        assertEquals(2, allNotes.size)
-        assertEquals(null, allNotes.find { it.id == shortId })
-        val updatedRef = allNotes.find { it.id == refId }
-        assertTrue(updatedRef?.content?.contains("[[Архитектура систем]]") == true)
-        db.close()
-    }
-
-    @Test
-    fun mediaKindDetectionTelegramDemotionAndDndPreferencesBackupWork() = runBlocking {
-        val context = ApplicationProvider.getApplicationContext<Context>()
-
-        assertEquals(
-            com.example.data.local.MediaKind.AUDIO,
-            com.example.data.local.LocalMediaStorage.detectRefMediaKind("timeline_media/tl_aud_1.mp3")
-        )
-        assertEquals(
-            com.example.data.local.MediaKind.DOCUMENT,
-            com.example.data.local.LocalMediaStorage.detectRefMediaKind("timeline_media/tl_doc_report.pdf")
-        )
-        assertEquals(
-            com.example.data.local.MediaKind.VIDEO,
-            com.example.data.local.LocalMediaStorage.detectRefMediaKind("timeline_photos/vid_clip.mp4")
-        )
-        assertEquals(
-            com.example.data.local.MediaKind.IMAGE,
-            com.example.data.local.LocalMediaStorage.detectRefMediaKind("timeline_photos/tl_pic.jpg")
-        )
-
-        val fakeAudioFile = java.io.File(context.cacheDir, "fake_photo_not_image.mp3").apply {
-            writeBytes(byteArrayOf(0x49, 0x44, 0x33, 0x03))
-        }
-        val audioType = com.example.core.network.TelegramBotClient.resolveEffectiveMediaType(
-            com.example.core.network.TelegramMediaUpload(
-                file = fakeAudioFile,
-                mediaType = com.example.core.network.TelegramMediaType.PHOTO
-            )
-        )
-        assertEquals(com.example.core.network.TelegramMediaType.AUDIO, audioType)
-        fakeAudioFile.delete()
-
-        val docTaggedAsPhoto = java.io.File(context.cacheDir, "fake_doc_tagged_as_photo.pdf").apply {
-            writeBytes(byteArrayOf(0x25, 0x50, 0x44, 0x46))
-        }
-        val demotedDocType = com.example.core.network.TelegramBotClient.resolveEffectiveMediaType(
-            com.example.core.network.TelegramMediaUpload(
-                file = docTaggedAsPhoto,
-                mediaType = com.example.core.network.TelegramMediaType.PHOTO
-            )
-        )
-        assertEquals(com.example.core.network.TelegramMediaType.DOCUMENT, demotedDocType)
-        docTaggedAsPhoto.delete()
-
-        val db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java)
-            .allowMainThreadQueries()
-            .build()
-        val prefs = com.example.data.preferences.UserPreferencesRepository(context)
-        val backup = com.example.data.backup.BackupManager(context, db, prefs)
-
-        prefs.updateFocusSettings(
-            com.example.core.model.FocusSettings(
-                dailyGoalMinutes = 90,
-                doNotDisturbInFocus = true
-            )
-        )
-        prefs.updateNotifications(
-            com.example.core.model.NotificationSettings(
-                enabled = true,
-                reminderHour = 8,
-                reminderMinute = 15,
-                quietHoursEnabled = true,
-                quietStartHour = 22,
-                quietStartMinute = 30,
-                quietEndHour = 7,
-                quietEndMinute = 45,
-                vibrateEnabled = false,
-                highPriorityEnabled = false,
-                taskRemindersEnabled = false
-            )
-        )
-
-        val snap = backup.buildFullJsonSnapshot(includePhotoBase64 = false)
-        prefs.updateFocusSettings(com.example.core.model.FocusSettings(doNotDisturbInFocus = false))
-        prefs.updateNotifications(com.example.core.model.NotificationSettings())
-        backup.restoreFromJson(snap)
-
-        val restoredFocus = prefs.focusSettingsFlow.first()
-        val restoredNotif = prefs.notificationSettingsFlow.first()
-        assertEquals(true, restoredFocus.doNotDisturbInFocus)
-        assertEquals(true, restoredNotif.quietHoursEnabled)
-        assertEquals(22, restoredNotif.quietStartHour)
-        assertEquals(30, restoredNotif.quietStartMinute)
-        assertEquals(7, restoredNotif.quietEndHour)
-        assertEquals(45, restoredNotif.quietEndMinute)
-        assertEquals(false, restoredNotif.vibrateEnabled)
-        assertEquals(false, restoredNotif.highPriorityEnabled)
-        assertEquals(false, restoredNotif.taskRemindersEnabled)
-        db.close()
+        assertTrue(unauthenticated is com.example.core.auth.BetaAccessStatus.Unauthenticated)
     }
 }

@@ -346,58 +346,7 @@ data class ReminderEntity(
     val notes: String = "",
     val dueEpochDay: Long? = null,
     val priority: Int = 1, // 0 = Низкий, 1 = Обычный, 2 = Высокий
-    val notifyEnabled: Boolean = false,
-    val notifyHour: Int = 9,
-    val notifyMinute: Int = 0,
     val isDone: Boolean = false,
     val createdAtMillis: Long = System.currentTimeMillis(),
     val completedAtMillis: Long? = null
 )
-
-@Entity(tableName = "bad_habits")
-data class BadHabitEntity(
-    @PrimaryKey(autoGenerate = true) val id: Long = 0,
-    val title: String,
-    val quitEpochDay: Long,
-    val note: String = "",
-    val createdAtMillis: Long = System.currentTimeMillis()
-)
-
-@Entity(
-    tableName = "bad_habit_logs",
-    foreignKeys = [ForeignKey(
-        entity = BadHabitEntity::class,
-        parentColumns = ["id"],
-        childColumns = ["habitId"],
-        onDelete = ForeignKey.CASCADE
-    )],
-    indices = [Index(value = ["habitId", "epochDay"], unique = true)]
-)
-data class BadHabitLogEntity(
-    @PrimaryKey(autoGenerate = true) val id: Long = 0,
-    val habitId: Long,
-    val epochDay: Long,
-    val relapsed: Boolean = false,
-    val note: String = ""
-)
-
-@Entity(tableName = "daily_activity_entries")
-data class DailyActivityEntity(
-    @PrimaryKey val epochDay: Long,
-    val activityType: String = "",
-    val durationMinutes: Int = 0,
-    val steps: Int = 0,
-    val intensity: Int = 3,
-    val note: String = "",
-    val updatedAtMillis: Long = System.currentTimeMillis()
-)
-
-@Entity(tableName = "daily_sleep_entries")
-data class DailySleepEntity(
-    @PrimaryKey val epochDay: Long,
-    val sleepHours: Double = 7.5,
-    val qualityRating: Int = 4,
-    val note: String = "",
-    val updatedAtMillis: Long = System.currentTimeMillis()
-)
-

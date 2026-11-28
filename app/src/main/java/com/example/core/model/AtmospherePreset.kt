@@ -35,7 +35,6 @@ data class AtmosphereConfig(
     val cardCornerRadiusDp: Int = 24,
     val highContrastCards: Boolean = false,
     val softShadowsEnabled: Boolean = true,
-    val cardShadowIntensity: Float = 0.6f,
     val cardColorArgb: Long? = null,
     val cardBrightness: Float = 0.55f,
     val cardBorderIntensity: Float = 0.35f,
@@ -56,12 +55,10 @@ data class AtmosphereConfig(
     val focusAmoledBlack: Boolean = true,
     val focusBgImageUri: String? = null,
     // Knowledge Graph space physics & What If simulator
-    val graphSpacePhysicsEnabled: Boolean = false,
-    val whatIfEnabled: Boolean = false,
+    val graphSpacePhysicsEnabled: Boolean = true,
+    val whatIfEnabled: Boolean = true,
     // Manual override for Samsung DeX Special mode
-    val forceDeXMode: Boolean = false,
-    // UI Language ("ru" or "en")
-    val appLanguage: String = "ru"
+    val forceDeXMode: Boolean = false
 ) {
     val preset: AtmospherePreset
         get() = AtmospherePresets.byId(presetId)
@@ -70,7 +67,7 @@ data class AtmosphereConfig(
         get() = customAccentArgb?.let { Color(it) } ?: preset.accent
 
     val effectiveBaseBg: Color
-        get() = preset.baseBg
+        get() = if (amoledBlackEnabled) Color(0xFF000000) else preset.baseBg
 
     val musicPreset: AtmospherePreset
         get() = AtmospherePresets.byId(musicBgPresetId ?: presetId)

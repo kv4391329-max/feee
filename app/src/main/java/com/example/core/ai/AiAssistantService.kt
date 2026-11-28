@@ -3,6 +3,9 @@ package com.example.core.ai
 import android.util.Log
 import androidx.compose.runtime.Immutable
 import com.example.core.model.AiProviderMode
+import com.google.firebase.Firebase
+import com.google.firebase.ai.ai
+import com.google.firebase.ai.type.content
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.TimeoutCancellationException
@@ -14,7 +17,6 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
-import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
 
 @Immutable
@@ -35,26 +37,22 @@ sealed interface AiGenerationState {
 object AiAssistantService {
     private const val TAG = "AiAssistantService"
     private const val TIMEOUT_MS = 60_000L
-    private const val DEFAULT_GEMINI_MODEL = "gemini-2.5-flash"
+    private const val GEMINI_MODEL_ID = "gemini-3.8-flash"
 
-    private val GEMINI_FALLBACK_MODELS = listOf(
-        "gemini-2.5-flash",
-        "gemini-2.5-flash-lite",
-        "gemini-2.0-flash"
-    )
+    private val geminiModel by lazy {
+        Firebase.ai.generativeModel(GEMINI_MODEL_ID)
+    }
 
     private val httpClient by lazy {
         OkHttpClient.Builder()
-            .connectTimeout(20, TimeUnit.SECONDS)
+            .connectTimeout(25, TimeUnit.SECONDS)
             .readTimeout(60, TimeUnit.SECONDS)
-            .writeTimeout(20, TimeUnit.SECONDS)
+            .writeTimeout(25, TimeUnit.SECONDS)
             .build()
     }
 
     suspend fun streamReply(
         provider: AiProviderMode,
-        geminiApiKey: String,
-        geminiModel: String,
         openAiApiKey: String,
         openAiModel: String,
         contextSummary: String,
@@ -64,16 +62,14 @@ object AiAssistantService {
     ): String {
         val systemInstruction = """
             Ты — персональный интеллектуальный ассистент внутри приложения «Main Character».
-            У тебя есть актуальная сводка по целям, проектам, финансам, напоминаниям, фокусу, данным и хронологии пользователя.
+            У тебя есть актуальная сводка по целям, проектам, финансам, напоминаниям, фокусу, здоровью и хронологии пользователя.
             Отвечай на русском языке, структурно, по делу, без воды и без эмодзи.
             Опирайся на реальные цифры и задачи из контекста; если данных по вопросу нет, прямо скажи об этом.
             Если даёшь план действий, формулируй короткие конкретные шаги.
         """.trimIndent()
 
         return when (provider) {
-            AiProviderMode.GEMINI -> streamWithGeminiApiKey(
-                apiKey = geminiApiKey,
-                model = geminiModel,
+            AiProviderMode.GEMINI -> streamWithGemini(
                 systemInstruction = systemInstruction,
                 contextSummary = contextSummary,
                 history = history,
@@ -92,268 +88,62 @@ object AiAssistantService {
         }
     }
 
-    private fun buildGeminiPayload(
-        modelId: String,
-        systemInstruction: String,
-        contentsArray: JSONArray,
-        includeThinkingConfig: Boolean
-    ): String {
-        val genConfig = JSONObject()
-            .put("temperature", 0.7)
-            .put("maxOutputTokens", 4096)
-        if (includeThinkingConfig && modelId.startsWith("gemini-2.5")) {
-            genConfig.put("thinkingConfig", JSONObject().put("thinkingBudget", 0))
-        }
-        return JSONObject()
-            .put(
-                "system_instruction",
-                JSONObject().put(
-                    "parts",
-                    JSONArray().put(JSONObject().put("text", systemInstruction))
-                )
-            )
-            .put("contents", contentsArray)
-            .put("generationConfig", genConfig)
-            .toString()
-    }
-
-    private suspend fun streamWithGeminiApiKey(
-        apiKey: String,
-        model: String,
+    private suspend fun streamWithGemini(
         systemInstruction: String,
         contextSummary: String,
         history: List<AiChatMessage>,
         userQuery: String,
         onPartialUpdate: (String) -> Unit
     ): String {
-        val cleanKey = apiKey.trim()
-        if (cleanKey.isEmpty()) {
-            throw IllegalStateException("Укажите ваш Gemini API Key в настройках, чтобы использовать Gemini.")
+        val recentTurns = history.takeLast(8).joinToString("\n\n") { msg ->
+            val role = if (msg.isUser) "Пользователь" else "Ассистент"
+            "$role: ${msg.text}"
         }
 
-        val normalizedRequested = model.trim()
-            .takeIf { it.isNotBlank() && it != "gemini-3.5-flash-lite" }
-            ?: DEFAULT_GEMINI_MODEL
-        val modelsToTry = buildList {
-            add(normalizedRequested)
-            GEMINI_FALLBACK_MODELS.forEach { fallback ->
-                if (fallback != normalizedRequested) add(fallback)
+        val fullPrompt = buildString {
+            appendLine(systemInstruction)
+            appendLine()
+            appendLine("=== ДАННЫЕ ПОЛЬЗОВАТЕЛЯ ===")
+            appendLine(contextSummary)
+            if (recentTurns.isNotBlank()) {
+                appendLine()
+                appendLine("=== ПРЕДЫДУЩИЙ ДИАЛОГ ===")
+                appendLine(recentTurns)
             }
+            appendLine()
+            appendLine("=== ТЕКУЩИЙ ЗАПРОС ПОЛЬЗОВАТЕЛЯ ===")
+            appendLine(userQuery)
         }
 
-        val contentsArray = JSONArray().apply {
-            put(
-                JSONObject()
-                    .put("role", "user")
-                    .put(
-                        "parts",
-                        JSONArray().put(
-                            JSONObject().put("text", "=== АКТУАЛЬНЫЙ КОНТЕКСТ ПРИЛОЖЕНИЯ ===\n$contextSummary")
-                        )
-                    )
-            )
-            put(
-                JSONObject()
-                    .put("role", "model")
-                    .put(
-                        "parts",
-                        JSONArray().put(JSONObject().put("text", "Контекст принят. Готов помочь по вашим данным."))
-                    )
-            )
-            history.takeLast(8).forEach { msg ->
-                put(
-                    JSONObject()
-                        .put("role", if (msg.isUser) "user" else "model")
-                        .put("parts", JSONArray().put(JSONObject().put("text", msg.text)))
-                )
-            }
-            put(
-                JSONObject()
-                    .put("role", "user")
-                    .put("parts", JSONArray().put(JSONObject().put("text", userQuery)))
-            )
-        }
-
-        val encodedKey = URLEncoder.encode(cleanKey, "UTF-8")
-        var lastError: Exception? = null
-
+        val accumulated = StringBuilder()
         try {
-            return withTimeout(TIMEOUT_MS) {
-                withContext(Dispatchers.IO) {
-                    for (candidateModel in modelsToTry) {
-                        var useThinkingConfig = candidateModel.startsWith("gemini-2.5")
-                        var retrySameModelWithoutThinking = false
-                        var tryNextModel = false
-                        val accumulated = StringBuilder()
-
-                        do {
-                            retrySameModelWithoutThinking = false
-                            accumulated.clear()
-                            val payload = buildGeminiPayload(
-                                modelId = candidateModel,
-                                systemInstruction = systemInstruction,
-                                contentsArray = contentsArray,
-                                includeThinkingConfig = useThinkingConfig
-                            )
-                            val sseUrl = "https://generativelanguage.googleapis.com/v1beta/models/" +
-                                "$candidateModel:streamGenerateContent?alt=sse&key=$encodedKey"
-                            val request = Request.Builder()
-                                .url(sseUrl)
-                                .header("Content-Type", "application/json")
-                                .header("x-goog-api-key", cleanKey)
-                                .post(payload.toRequestBody("application/json; charset=utf-8".toMediaType()))
-                                .build()
-
-                            try {
-                                httpClient.newCall(request).execute().use { response ->
-                                    if (!response.isSuccessful) {
-                                        val errBody = response.body?.string().orEmpty()
-                                        val apiMsg = extractGoogleError(errBody)
-                                        if (response.code == 400 && useThinkingConfig &&
-                                            (apiMsg.contains("thinking", ignoreCase = true) ||
-                                                apiMsg.contains("Unknown name", ignoreCase = true))
-                                        ) {
-                                            useThinkingConfig = false
-                                            retrySameModelWithoutThinking = true
-                                            return@use
-                                        }
-                                        if (response.code == 404 || response.code == 503 ||
-                                            (response.code == 400 && apiMsg.contains("not found", ignoreCase = true))
-                                        ) {
-                                            Log.w(TAG, "Gemini model $candidateModel returned ${response.code}; trying fallback")
-                                            lastError = IllegalStateException("Модель $candidateModel недоступна ($apiMsg)")
-                                            tryNextModel = true
-                                            return@use
-                                        }
-                                        val humanMsg = when (response.code) {
-                                            400, 403 -> apiMsg.ifBlank { "Недействительный Gemini API Key или нет доступа к API" }
-                                            429 -> "Превышена квота запросов Gemini API. Попробуйте чуть позже."
-                                            else -> apiMsg.ifBlank { "HTTP ${response.code}" }
-                                        }
-                                        throw IllegalStateException("Ошибка Gemini: $humanMsg")
-                                    }
-
-                                    val source = response.body?.source()
-                                        ?: throw IllegalStateException("Пустой ответ от Gemini API")
-
-                                    while (!source.exhausted()) {
-                                        val line = source.readUtf8Line() ?: break
-                                        if (!line.startsWith("data:")) continue
-                                        val data = line.removePrefix("data:").trim()
-                                        if (data.isEmpty() || data == "[DONE]") continue
-
-                                        val piece = extractGeminiChunkText(data)
-                                        if (piece.isNotEmpty()) {
-                                            accumulated.append(piece)
-                                            withContext(Dispatchers.Main) {
-                                                onPartialUpdate(accumulated.toString())
-                                            }
-                                        }
-                                    }
-                                }
-                            } catch (e: CancellationException) {
-                                throw e
-                            } catch (e: IllegalStateException) {
-                                throw e
-                            } catch (e: Exception) {
-                                lastError = e
-                                Log.w(TAG, "SSE request failed on $candidateModel: ${e.message}")
-                                tryNextModel = true
-                            }
-                        } while (retrySameModelWithoutThinking)
-
-                        if (tryNextModel) continue
-
-                        val streamed = accumulated.toString().trim()
-                        if (streamed.isNotEmpty()) {
-                            return@withContext streamed
-                        }
-
-                        // If SSE closed cleanly with empty stream, try unary generateContent once on same model
-                        val unaryPayload = buildGeminiPayload(
-                            modelId = candidateModel,
-                            systemInstruction = systemInstruction,
-                            contentsArray = contentsArray,
-                            includeThinkingConfig = useThinkingConfig
-                        )
-                        val unaryUrl = "https://generativelanguage.googleapis.com/v1beta/models/" +
-                            "$candidateModel:generateContent?key=$encodedKey"
-                        val unaryReq = Request.Builder()
-                            .url(unaryUrl)
-                            .header("Content-Type", "application/json")
-                            .header("x-goog-api-key", cleanKey)
-                            .post(unaryPayload.toRequestBody("application/json; charset=utf-8".toMediaType()))
-                            .build()
-                        httpClient.newCall(unaryReq).execute().use { unaryResp ->
-                            val bodyStr = unaryResp.body?.string().orEmpty()
-                            if (unaryResp.isSuccessful) {
-                                val unaryText = extractGeminiChunkText(bodyStr).trim()
-                                if (unaryText.isNotEmpty()) {
-                                    withContext(Dispatchers.Main) {
-                                        onPartialUpdate(unaryText)
-                                    }
-                                    return@withContext unaryText
-                                }
-                                val blockReason = extractBlockOrFinishReason(bodyStr)
-                                if (blockReason.isNotEmpty()) {
-                                    lastError = IllegalStateException("Ответ Gemini остановлен ($blockReason)")
-                                }
-                            } else if (unaryResp.code != 404 && unaryResp.code != 503) {
-                                val apiMsg = extractGoogleError(bodyStr).ifBlank { "HTTP ${unaryResp.code}" }
-                                throw IllegalStateException("Ошибка Gemini: $apiMsg")
-                            }
-                        }
+            withTimeout(TIMEOUT_MS) {
+                geminiModel.generateContentStream(
+                    content { text(fullPrompt) }
+                ).collect { chunk ->
+                    val piece = chunk.text
+                    if (!piece.isNullOrEmpty()) {
+                        accumulated.append(piece)
+                        onPartialUpdate(accumulated.toString())
                     }
-
-                    throw IllegalStateException(
-                        lastError?.message ?: "Не удалось получить ответ от Gemini. Проверьте API-ключ и сеть."
-                    )
                 }
             }
+            val finalText = accumulated.toString().trim()
+            if (finalText.isEmpty()) {
+                throw IllegalStateException("Gemini вернул пустой ответ. Попробуйте переформулировать запрос.")
+            }
+            return finalText
         } catch (e: TimeoutCancellationException) {
             Log.e(TAG, "Gemini request timed out", e)
             throw IllegalStateException("Превышено время ожидания ответа Gemini (60 сек). Проверьте соединение и повторите.")
         } catch (e: CancellationException) {
             throw e
-        } catch (e: IllegalStateException) {
-            throw e
         } catch (e: Exception) {
             Log.e(TAG, "Gemini error", e)
-            throw IllegalStateException("Ошибка Gemini: ${e.localizedMessage ?: "сбой сети"}")
+            throw IllegalStateException(
+                "Ошибка Gemini: ${e.localizedMessage ?: "не удалось получить ответ. Проверьте доступ к сети и App Check."}"
+            )
         }
-    }
-
-    private fun extractGeminiChunkText(jsonText: String): String {
-        val json = runCatching { JSONObject(jsonText) }.getOrNull() ?: return ""
-        val candidates = json.optJSONArray("candidates") ?: return ""
-        if (candidates.length() == 0) return ""
-        val content = candidates.optJSONObject(0)?.optJSONObject("content") ?: return ""
-        val parts = content.optJSONArray("parts") ?: return ""
-        val sb = StringBuilder()
-        for (i in 0 until parts.length()) {
-            val part = parts.optJSONObject(i) ?: continue
-            if (part.optBoolean("thought", false)) continue
-            val text = part.optString("text", "")
-            if (text.isNotEmpty()) sb.append(text)
-        }
-        return sb.toString()
-    }
-
-    private fun extractBlockOrFinishReason(jsonText: String): String {
-        val json = runCatching { JSONObject(jsonText) }.getOrNull() ?: return ""
-        val block = json.optJSONObject("promptFeedback")?.optString("blockReason").orEmpty()
-        if (block.isNotBlank()) return block
-        val candidates = json.optJSONArray("candidates") ?: return ""
-        if (candidates.length() == 0) return ""
-        return candidates.optJSONObject(0)?.optString("finishReason").orEmpty()
-            .takeIf { it.isNotBlank() && it != "STOP" }
-            .orEmpty()
-    }
-
-    private fun extractGoogleError(errBody: String): String {
-        return runCatching {
-            JSONObject(errBody).optJSONObject("error")?.optString("message").orEmpty()
-        }.getOrDefault("")
     }
 
     private suspend fun streamWithOpenAi(
@@ -367,7 +157,7 @@ object AiAssistantService {
     ): String {
         val cleanKey = apiKey.trim()
         if (cleanKey.isEmpty()) {
-            throw IllegalStateException("Для режима ChatGPT укажите ваш OpenAI API Key в настройках.")
+            throw IllegalStateException("Для режима ChatGPT укажите ваш OpenAI API Key в настройках ассистента или переключитесь на Gemini.")
         }
 
         val effectiveModel = model.trim().ifBlank { "gpt-4o-mini" }

@@ -16,16 +16,12 @@ fun configureAppCheck(context: Context, intent: Intent?) {
         if (FirebaseApp.getApps(context).isEmpty()) {
             FirebaseApp.initializeApp(context)
         }
-        if (FirebaseApp.getApps(context).isEmpty()) {
-            Log.w(TAG, "FirebaseApp is not configured; skipping App Check initialization.")
-            return
-        }
-
+        val app = FirebaseApp.getApps(context).firstOrNull() ?: return
         val firebaseAppCheck = FirebaseAppCheck.getInstance()
         if (BuildConfig.DEBUG) {
             val debugToken = intent?.getStringExtra("FIREBASE_APPCHECK_DEBUG_TOKEN")
             if (!debugToken.isNullOrEmpty()) {
-                val persistenceKey = FirebaseApp.getInstance().persistenceKey
+                val persistenceKey = app.persistenceKey
                 val prefsName = "com.google.firebase.appcheck.debug.store.$persistenceKey"
                 context.getSharedPreferences(prefsName, Context.MODE_PRIVATE)
                     .edit()
@@ -42,6 +38,8 @@ fun configureAppCheck(context: Context, intent: Intent?) {
                 firebaseAppCheck.installAppCheckProviderFactory(
                     RecaptchaAppCheckProviderFactory.getInstance(siteKey)
                 )
+            } else {
+                Log.e(TAG, "recaptcha_site_key resource missing or blank.")
             }
         }
     } catch (e: Exception) {

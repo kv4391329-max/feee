@@ -174,7 +174,7 @@ class QuickCaptureActivity : ComponentActivity() {
                                     }
                                 }
                                 GlassButton(
-                                    text = "Сохранить в Хронологию",
+                                    text = "Сохранить в My Timeline",
                                     onClick = {
                                         if (title.isNotBlank()) {
                                             scope.launch {

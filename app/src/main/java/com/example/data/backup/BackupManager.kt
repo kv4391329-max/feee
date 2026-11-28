@@ -10,13 +10,9 @@ import com.example.core.model.NotificationSettings
 import com.example.core.model.UserProfile
 import com.example.data.local.AppDatabase
 import com.example.data.local.AssetItemEntity
-import com.example.data.local.BadHabitEntity
-import com.example.data.local.BadHabitLogEntity
 import com.example.data.local.BookEntity
 import com.example.data.local.ChallengeDayEntity
 import com.example.data.local.ChallengeEntity
-import com.example.data.local.DailyActivityEntity
-import com.example.data.local.DailySleepEntity
 import com.example.data.local.FinanceTransactionEntity
 import com.example.data.local.FocusSessionEntity
 import com.example.data.local.HabitEntity
@@ -154,7 +150,7 @@ class BackupManager(
 
     suspend fun buildFullJsonSnapshot(includePhotoBase64: Boolean = true): JSONObject {
         val root = JSONObject()
-        root.put("schemaVersion", 6)
+        root.put("schemaVersion", 4)
         root.put("exportedAtMillis", System.currentTimeMillis())
 
         val prefMap = prefs.getSnapshotForExport()
@@ -290,56 +286,6 @@ class BackupManager(
                     put("weightKg", w.weightKg)
                     put("recordedAtMillis", w.recordedAtMillis)
                     put("note", w.note)
-                })
-            }
-        })
-
-        root.put("badHabits", JSONArray().apply {
-            db.healthDao().getBadHabitsOnce().forEach { h ->
-                put(JSONObject().apply {
-                    put("id", h.id)
-                    put("title", h.title)
-                    put("quitEpochDay", h.quitEpochDay)
-                    put("note", h.note)
-                    put("createdAtMillis", h.createdAtMillis)
-                })
-            }
-        })
-
-        root.put("badHabitLogs", JSONArray().apply {
-            db.healthDao().getBadHabitLogsOnce().forEach { l ->
-                put(JSONObject().apply {
-                    put("id", l.id)
-                    put("habitId", l.habitId)
-                    put("epochDay", l.epochDay)
-                    put("relapsed", l.relapsed)
-                    put("note", l.note)
-                })
-            }
-        })
-
-        root.put("dailyActivities", JSONArray().apply {
-            db.healthDao().getDailyActivitiesOnce().forEach { a ->
-                put(JSONObject().apply {
-                    put("epochDay", a.epochDay)
-                    put("activityType", a.activityType)
-                    put("durationMinutes", a.durationMinutes)
-                    put("steps", a.steps)
-                    put("intensity", a.intensity)
-                    put("note", a.note)
-                    put("updatedAtMillis", a.updatedAtMillis)
-                })
-            }
-        })
-
-        root.put("dailySleeps", JSONArray().apply {
-            db.healthDao().getDailySleepsOnce().forEach { s ->
-                put(JSONObject().apply {
-                    put("epochDay", s.epochDay)
-                    put("sleepHours", s.sleepHours)
-                    put("qualityRating", s.qualityRating)
-                    put("note", s.note)
-                    put("updatedAtMillis", s.updatedAtMillis)
                 })
             }
         })
@@ -558,9 +504,6 @@ class BackupManager(
                     put("isDone", r.isDone)
                     put("createdAtMillis", r.createdAtMillis)
                     put("completedAtMillis", r.completedAtMillis ?: JSONObject.NULL)
-                    put("notifyEnabled", r.notifyEnabled)
-                    put("notifyHour", r.notifyHour)
-                    put("notifyMinute", r.notifyMinute)
                 })
             }
         })
@@ -605,7 +548,7 @@ class BackupManager(
         root.optJSONObject("preferences")?.let { p ->
             prefs.updateProfile(
                 UserProfile(
-                    name = p.optString("profile_name", ""),
+                    name = p.optString("profile_name", "Вова"),
                     weightKg = p.optString("profile_weight", ""),
                     targetWeightKg = p.optString("profile_target_weight", ""),
                     heightCm = p.optString("profile_height", ""),
@@ -619,8 +562,7 @@ class BackupManager(
                     dailyGoalMinutes = p.optInt("focus_daily_goal_min", 90),
                     stopOnMinimize = p.optBoolean("focus_stop_on_minimize", true),
                     gradientBrightness = p.optDouble("focus_gradient_brightness", 0.15).toFloat().coerceIn(0.05f, 1.0f),
-                    focusFlashBoostPercent = p.optInt("focus_flash_boost_percent", 50).coerceIn(0, 200),
-                    doNotDisturbInFocus = p.optBoolean("focus_dnd_in_focus", false)
+                    focusFlashBoostPercent = p.optInt("focus_flash_boost_percent", 50).coerceIn(0, 200)
                 )
             )
             prefs.updateAtmosphere(
@@ -635,17 +577,10 @@ class BackupManager(
                     graphTouchFlashesEnabled = p.optBoolean("atm_graph_touch_flashes", true),
                     gyroParallaxEnabled = p.optBoolean("atm_gyro_parallax", false),
                     animationsEnabled = p.optBoolean("atm_animations", true),
-                    amoledBlackEnabled = false,
+                    amoledBlackEnabled = p.optBoolean("atm_amoled", false),
                     cardCornerRadiusDp = p.optInt("atm_card_corner_dp", 24),
                     highContrastCards = p.optBoolean("atm_high_contrast_cards", false),
                     softShadowsEnabled = p.optBoolean("atm_soft_shadows", true),
-                    cardShadowIntensity = if (p.has("atm_card_shadow_intensity")) {
-                        p.optDouble("atm_card_shadow_intensity", 0.6).toFloat().coerceIn(0f, 1f)
-                    } else if (p.optBoolean("atm_soft_shadows", true)) {
-                        0.6f
-                    } else {
-                        0f
-                    },
                     cardColorArgb = if (p.isNull("atm_card_color")) null else p.optLong("atm_card_color"),
                     cardBrightness = p.optDouble("atm_card_brightness", 0.55).toFloat().coerceIn(0f, 1f),
                     cardBorderIntensity = p.optDouble("atm_card_border_intensity", 0.35).toFloat().coerceIn(0f, 1f),
@@ -663,37 +598,24 @@ class BackupManager(
                     focusGradientSpeed = p.optDouble("atm_focus_gradient_speed", 0.65).toFloat().coerceIn(0.1f, 2.5f),
                     focusAmoledBlack = p.optBoolean("atm_focus_amoled", true),
                     focusBgImageUri = if (p.isNull("atm_focus_bg_image_uri")) null else LocalMediaStorage.normalizeRestoredRef(context, p.optString("atm_focus_bg_image_uri")),
-                    graphSpacePhysicsEnabled = p.optBoolean("atm_graph_space_physics", false),
-                    whatIfEnabled = p.optBoolean("atm_what_if_enabled", false),
-                    forceDeXMode = p.optBoolean("atm_force_dex_mode", false),
-                    appLanguage = p.optString("atm_language", "ru")
+                    graphSpacePhysicsEnabled = p.optBoolean("atm_graph_space_physics", true),
+                    whatIfEnabled = p.optBoolean("atm_what_if_enabled", true),
+                    forceDeXMode = p.optBoolean("atm_force_dex_mode", false)
                 )
             )
             if (p.has("ai_provider")) {
                 prefs.setAiProvider(p.optString("ai_provider", "GEMINI"))
             }
-            if (p.has("gemini_model")) {
-                prefs.setGeminiModel(p.optString("gemini_model", "gemini-2.5-flash"))
-            }
             if (p.has("openai_model")) {
                 prefs.setOpenAiModel(p.optString("openai_model", "gpt-4o-mini"))
-            }
-            if (p.has("telegram_chat_id")) {
-                prefs.setTelegramChatId(p.optString("telegram_chat_id", ""))
             }
             if (p.has("notif_enabled")) {
                 val restoredNotif = NotificationSettings(
                     enabled = p.optBoolean("notif_enabled", false),
-                    reminderHour = p.optInt("notif_hour", 9).coerceIn(0, 23),
-                    reminderMinute = p.optInt("notif_minute", 0).coerceIn(0, 59),
-                    quietHoursEnabled = p.optBoolean("notif_quiet_enabled", true),
-                    quietStartHour = p.optInt("notif_quiet_start", 23).coerceIn(0, 23),
-                    quietStartMinute = p.optInt("notif_quiet_start_minute", 0).coerceIn(0, 59),
-                    quietEndHour = p.optInt("notif_quiet_end", 7).coerceIn(0, 23),
-                    quietEndMinute = p.optInt("notif_quiet_end_minute", 0).coerceIn(0, 59),
-                    vibrateEnabled = p.optBoolean("notif_vibrate", true),
-                    highPriorityEnabled = p.optBoolean("notif_high_priority", true),
-                    taskRemindersEnabled = p.optBoolean("notif_task_reminders", true),
+                    reminderHour = p.optInt("notif_hour", 9),
+                    reminderMinute = p.optInt("notif_minute", 0),
+                    quietStartHour = p.optInt("notif_quiet_start", 23),
+                    quietEndHour = p.optInt("notif_quiet_end", 7),
                     soundUri = if (p.isNull("notif_sound_uri")) null else p.optString("notif_sound_uri").ifBlank { null }
                 )
                 prefs.updateNotifications(restoredNotif)
@@ -734,7 +656,6 @@ class BackupManager(
             }
         }
 
-        val restoredTaskReminders = mutableListOf<ReminderEntity>()
         db.withTransaction {
             db.focusSessionDao().clearAll()
             root.optJSONArray("focusSessions")?.let { arr ->
@@ -890,74 +811,6 @@ class BackupManager(
                             note = o.optString("note", "")
                         )
                     )
-                }
-            }
-            if (root.has("badHabits")) {
-                db.healthDao().clearAllBadHabitLogs()
-                db.healthDao().clearAllBadHabits()
-                root.optJSONArray("badHabits")?.let { arr ->
-                    for (i in 0 until arr.length()) {
-                        val o = arr.getJSONObject(i)
-                        db.healthDao().upsertBadHabit(
-                            BadHabitEntity(
-                                id = o.optLong("id"),
-                                title = o.getString("title"),
-                                quitEpochDay = o.optLong("quitEpochDay"),
-                                note = o.optString("note", ""),
-                                createdAtMillis = o.optLong("createdAtMillis", System.currentTimeMillis())
-                            )
-                        )
-                    }
-                }
-                root.optJSONArray("badHabitLogs")?.let { arr ->
-                    for (i in 0 until arr.length()) {
-                        val o = arr.getJSONObject(i)
-                        db.healthDao().upsertBadHabitLog(
-                            BadHabitLogEntity(
-                                id = o.optLong("id"),
-                                habitId = o.getLong("habitId"),
-                                epochDay = o.getLong("epochDay"),
-                                relapsed = o.optBoolean("relapsed", false),
-                                note = o.optString("note", "")
-                            )
-                        )
-                    }
-                }
-            }
-            if (root.has("dailyActivities")) {
-                db.healthDao().clearAllDailyActivities()
-                root.optJSONArray("dailyActivities")?.let { arr ->
-                    for (i in 0 until arr.length()) {
-                        val o = arr.getJSONObject(i)
-                        db.healthDao().upsertDailyActivity(
-                            DailyActivityEntity(
-                                epochDay = o.getLong("epochDay"),
-                                activityType = o.optString("activityType", ""),
-                                durationMinutes = o.optInt("durationMinutes", 0),
-                                steps = o.optInt("steps", 0),
-                                intensity = o.optInt("intensity", 3),
-                                note = o.optString("note", ""),
-                                updatedAtMillis = o.optLong("updatedAtMillis", System.currentTimeMillis())
-                            )
-                        )
-                    }
-                }
-            }
-            if (root.has("dailySleeps")) {
-                db.healthDao().clearAllDailySleeps()
-                root.optJSONArray("dailySleeps")?.let { arr ->
-                    for (i in 0 until arr.length()) {
-                        val o = arr.getJSONObject(i)
-                        db.healthDao().upsertDailySleep(
-                            DailySleepEntity(
-                                epochDay = o.getLong("epochDay"),
-                                sleepHours = o.optDouble("sleepHours", 7.5),
-                                qualityRating = o.optInt("qualityRating", 4),
-                                note = o.optString("note", ""),
-                                updatedAtMillis = o.optLong("updatedAtMillis", System.currentTimeMillis())
-                            )
-                        )
-                    }
                 }
             }
 
@@ -1232,29 +1085,21 @@ class BackupManager(
                 root.optJSONArray("reminders")?.let { arr ->
                     for (i in 0 until arr.length()) {
                         val o = arr.getJSONObject(i)
-                        val entity = ReminderEntity(
-                            id = o.optLong("id"),
-                            title = o.getString("title"),
-                            notes = o.optString("notes", ""),
-                            dueEpochDay = if (o.isNull("dueEpochDay")) null else o.optLong("dueEpochDay"),
-                            priority = o.optInt("priority", 1),
-                            isDone = o.optBoolean("isDone", false),
-                            createdAtMillis = o.optLong("createdAtMillis", System.currentTimeMillis()),
-                            completedAtMillis = if (o.isNull("completedAtMillis")) null else o.optLong("completedAtMillis"),
-                            notifyEnabled = o.optBoolean("notifyEnabled", false),
-                            notifyHour = o.optInt("notifyHour", 9).coerceIn(0, 23),
-                            notifyMinute = o.optInt("notifyMinute", 0).coerceIn(0, 59)
+                        db.reminderDao().upsert(
+                            ReminderEntity(
+                                id = o.optLong("id"),
+                                title = o.getString("title"),
+                                notes = o.optString("notes", ""),
+                                dueEpochDay = if (o.isNull("dueEpochDay")) null else o.optLong("dueEpochDay"),
+                                priority = o.optInt("priority", 1),
+                                isDone = o.optBoolean("isDone", false),
+                                createdAtMillis = o.optLong("createdAtMillis", System.currentTimeMillis()),
+                                completedAtMillis = if (o.isNull("completedAtMillis")) null else o.optLong("completedAtMillis")
+                            )
                         )
-                        val savedId = db.reminderDao().upsert(entity)
-                        restoredTaskReminders += entity.copy(id = if (entity.id > 0L) entity.id else savedId)
                     }
                 }
             }
         }
-        restoredTaskReminders
-            .filter { it.notifyEnabled && !it.isDone }
-            .forEach { reminder ->
-                ReminderScheduler.scheduleTaskReminder(context, reminder)
-            }
     }
 }
