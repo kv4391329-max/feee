@@ -150,6 +150,69 @@ interface HealthDao {
 
     @Query("DELETE FROM weight_entries")
     suspend fun clearAll()
+
+    // Bad habits
+    @Query("SELECT * FROM bad_habits ORDER BY createdAtMillis DESC")
+    fun observeBadHabits(): Flow<List<BadHabitEntity>>
+
+    @Query("SELECT * FROM bad_habits")
+    suspend fun getBadHabitsOnce(): List<BadHabitEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertBadHabit(habit: BadHabitEntity): Long
+
+    @Delete
+    suspend fun deleteBadHabit(habit: BadHabitEntity)
+
+    @Query("DELETE FROM bad_habits")
+    suspend fun clearAllBadHabits()
+
+    @Query("SELECT * FROM bad_habit_logs ORDER BY epochDay DESC")
+    fun observeBadHabitLogs(): Flow<List<BadHabitLogEntity>>
+
+    @Query("SELECT * FROM bad_habit_logs")
+    suspend fun getBadHabitLogsOnce(): List<BadHabitLogEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertBadHabitLog(log: BadHabitLogEntity): Long
+
+    @Query("DELETE FROM bad_habit_logs WHERE habitId = :habitId AND epochDay = :epochDay")
+    suspend fun deleteBadHabitLog(habitId: Long, epochDay: Long)
+
+    @Query("DELETE FROM bad_habit_logs")
+    suspend fun clearAllBadHabitLogs()
+
+    // Daily physical activity
+    @Query("SELECT * FROM daily_activity_entries ORDER BY epochDay DESC")
+    fun observeDailyActivities(): Flow<List<DailyActivityEntity>>
+
+    @Query("SELECT * FROM daily_activity_entries")
+    suspend fun getDailyActivitiesOnce(): List<DailyActivityEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertDailyActivity(entry: DailyActivityEntity): Long
+
+    @Delete
+    suspend fun deleteDailyActivity(entry: DailyActivityEntity)
+
+    @Query("DELETE FROM daily_activity_entries")
+    suspend fun clearAllDailyActivities()
+
+    // Daily sleep quality
+    @Query("SELECT * FROM daily_sleep_entries ORDER BY epochDay DESC")
+    fun observeDailySleeps(): Flow<List<DailySleepEntity>>
+
+    @Query("SELECT * FROM daily_sleep_entries")
+    suspend fun getDailySleepsOnce(): List<DailySleepEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertDailySleep(entry: DailySleepEntity): Long
+
+    @Delete
+    suspend fun deleteDailySleep(entry: DailySleepEntity)
+
+    @Query("DELETE FROM daily_sleep_entries")
+    suspend fun clearAllDailySleeps()
 }
 
 @Dao

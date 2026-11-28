@@ -61,12 +61,17 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
 import com.example.core.designsystem.FocusProgressRing
 import com.example.core.designsystem.GlassButton
 import com.example.core.designsystem.GlassCard
+import com.example.core.designsystem.LocalAppLanguage
 import com.example.core.designsystem.LocalMcTheme
 import com.example.core.designsystem.McIcons
 import com.example.core.designsystem.MonoTabularFontFamily
+import com.example.core.designsystem.tr
 import com.example.core.model.FocusSettings
 import com.example.core.model.UserProfile
 import com.example.data.local.FinanceTransactionEntity
@@ -121,17 +126,25 @@ fun HomeScreen(
     modifier: Modifier = Modifier
 ) {
     val tokens = LocalMcTheme.current
+    val lang = LocalAppLanguage.current
+    val locale = remember(lang) { if (lang == "en") Locale.ENGLISH else Locale("ru") }
     val scope = rememberCoroutineScope()
     val nowTime = remember { LocalTime.now() }
     val today = remember { LocalDate.now() }
     val todayEpoch = today.toEpochDay()
 
-    val dateLine = remember(today) {
-        val formatter = DateTimeFormatter.ofPattern("d MMMM, EEEE", Locale("ru"))
-        today.format(formatter).replaceFirstChar { it.uppercase() }
+    val greeting = remember(nowTime.hour, lang) {
+        if (lang == "en") {
+            when (nowTime.hour) {
+                in 5..11 -> "Good morning"
+                in 12..17 -> "Good afternoon"
+                in 18..22 -> "Good evening"
+                else -> "Good night"
+            }
+        } else {
+            DailyThoughtsProvider.greetingForHour(nowTime.hour)
+        }
     }
-    val greeting = remember(nowTime.hour) { DailyThoughtsProvider.greetingForHour(nowTime.hour) }
-    val dailyThought = remember(today) { DailyThoughtsProvider.thoughtForDate(today) }
 
     val todayMinutes = (focusStats.todaySeconds / 60L).toInt()
     val goalMinutes = focusSettings.dailyGoalMinutes.coerceAtLeast(1)
@@ -178,10 +191,20 @@ fun HomeScreen(
         transactions.filter { it.currency == "USD" }.sumOf { if (it.isIncome) it.amount else -it.amount }
     }
 
-    val quickTiles = remember(activeProjects.size, focusStats.currentStreakDays) {
+    val quickTiles = remember(activeProjects.size, focusStats.currentStreakDays, lang) {
         listOf(
-            QuickHubTile("projects", "Проекты", "${activeProjects.size} активных", McIcons.Projects),
-            QuickHubTile("progress", "Прогресс", "Серия ${focusStats.currentStreakDays} дн.", McIcons.Progress)
+            QuickHubTile(
+                route = "projects",
+                title = tr(lang, "Проекты", "Projects"),
+                liveStatus = tr(lang, "${activeProjects.size} активных", "${activeProjects.size} active"),
+                icon = McIcons.Projects
+            ),
+            QuickHubTile(
+                route = "progress",
+                title = tr(lang, "Прогресс", "Progress"),
+                liveStatus = tr(lang, "Серия ${focusStats.currentStreakDays} дн.", "Streak ${focusStats.currentStreakDays}d"),
+                icon = McIcons.Progress
+            )
         )
     }
 
@@ -195,12 +218,12 @@ fun HomeScreen(
         ) {
             // 1. Greeting & Large Date/Weekday
             item(key = "greeting") {
-                val weekday = remember(today) {
-                    today.format(DateTimeFormatter.ofPattern("EEEE", Locale("ru")))
+                val weekday = remember(today, locale) {
+                    today.format(DateTimeFormatter.ofPattern("EEEE", locale))
                         .replaceFirstChar { it.uppercase() }
                 }
-                val dateNum = remember(today) {
-                    today.format(DateTimeFormatter.ofPattern("d MMMM", Locale("ru")))
+                val dateNum = remember(today, locale) {
+                    today.format(DateTimeFormatter.ofPattern("d MMMM", locale))
                 }
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(
@@ -232,15 +255,17 @@ fun HomeScreen(
                         }
                     }
 
+                    val greetingText = if (profile.name.isBlank()) greeting else "$greeting, ${profile.name}"
                     Text(
-                        text = "$greeting, ${profile.name.ifBlank { "Вова" }}",
+                        text = greetingText,
                         style = MaterialTheme.typography.displayMedium.copy(fontWeight = FontWeight.Bold),
-                        color = tokens.textPrimary
+                        color = tokens.textPrimary,
+                        modifier = Modifier.testTag("home_greeting_text")
                     )
                 }
             }
 
-            // 2. Focus Hero Card + Mind Telegram button (+ Daily Thought on wide DeX)
+            // 2. Focus Hero Card + Mind Telegram button (+ Progress on wide DeX)
             item(key = "hero_focus") {
                 if (wideLayout) {
                     Row(
@@ -265,9 +290,11 @@ fun HomeScreen(
                                 modifier = Modifier.fillMaxWidth()
                             )
                         }
-                        DailyThoughtCard(
-                            thought = dailyThought,
-                            dateLine = dateLine,
+                        HomeProgressCard(
+                            todayMinutes = todayMinutes,
+                            goalMinutes = goalMinutes,
+                            focusStats = focusStats,
+                            onOpenProgress = { onNavigate("progress") },
                             modifier = Modifier.weight(1f)
                         )
                     }
@@ -290,9 +317,18 @@ fun HomeScreen(
                 }
             }
 
-            // 3. Finance Balance & Last Event Card (photo-free)
+            // 3. Finance Balance & Last Event Card (hide Last Event when empty)
             item(key = "home_finance_and_last_event") {
-                if (wideLayout) {
+                if (latestEvent == null) {
+                    HomeFinanceCard(
+                        rubBalance = rubBalance,
+                        usdBalance = usdBalance,
+                        hideBalance = hideBalance,
+                        onOpenFinance = { onNavigate("finance") },
+                        onToggleHideBalance = onToggleHideBalance,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                } else if (wideLayout) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(14.dp),
@@ -408,19 +444,19 @@ fun HomeScreen(
                             ) {
                                 Icon(
                                     imageVector = McIcons.Assistant,
-                                    contentDescription = "ИИ-помощник",
+                                    contentDescription = tr("ИИ-помощник", "AI Assistant"),
                                     tint = tokens.accent,
                                     modifier = Modifier.size(20.dp)
                                 )
                             }
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "ИИ-помощник",
+                                    text = tr("ИИ-помощник", "AI Assistant"),
                                     style = MaterialTheme.typography.titleMedium,
                                     color = tokens.textPrimary
                                 )
                                 Text(
-                                    text = "Анализ целей, баланса, фокуса и плана действий",
+                                    text = tr("Анализ целей, баланса, фокуса и плана действий", "Analysis of goals, balance, focus, and action plan"),
                                     style = MaterialTheme.typography.labelMedium,
                                     color = tokens.textSecondary,
                                     maxLines = 1,
@@ -474,10 +510,12 @@ fun HomeScreen(
             }
 
             if (!wideLayout) {
-                item(key = "daily_thought") {
-                    DailyThoughtCard(
-                        thought = dailyThought,
-                        dateLine = dateLine,
+                item(key = "home_progress") {
+                    HomeProgressCard(
+                        todayMinutes = todayMinutes,
+                        goalMinutes = goalMinutes,
+                        focusStats = focusStats,
+                        onOpenProgress = { onNavigate("progress") },
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
@@ -536,7 +574,7 @@ private fun HomeFinanceCard(
                 }
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
-                        text = "Финансы",
+                        text = tr("Финансы", "Finances"),
                         style = MaterialTheme.typography.labelLarge,
                         color = tokens.textSecondary
                     )
@@ -570,7 +608,7 @@ private fun HomeFinanceCard(
             ) {
                 Icon(
                     imageVector = if (hideBalance) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
-                    contentDescription = if (hideBalance) "Показать баланс" else "Скрыть баланс",
+                    contentDescription = if (hideBalance) tr("Показать баланс", "Show balance") else tr("Скрыть баланс", "Hide balance"),
                     tint = tokens.textSecondary
                 )
             }
@@ -580,53 +618,23 @@ private fun HomeFinanceCard(
 
 @Composable
 private fun LastEventCompactCard(
-    event: IdeaEntity?,
+    event: IdeaEntity,
     onOpenTimeline: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val tokens = LocalMcTheme.current
-    val dateFormatter = remember { DateTimeFormatter.ofPattern("d MMM yyyy", Locale("ru")) }
+    val lang = LocalAppLanguage.current
+    val locale = remember(lang) { if (lang == "en") Locale.ENGLISH else Locale("ru") }
+    val dateFormatter = remember(locale) { DateTimeFormatter.ofPattern("d MMM yyyy", locale) }
 
     GlassCard(
         onClick = onOpenTimeline,
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
         modifier = modifier.testTag("home_last_event_card")
     ) {
-        if (event == null) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(40.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(tokens.accent.copy(alpha = 0.14f)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = McIcons.Idea,
-                        contentDescription = "Последнее событие",
-                        tint = tokens.accent,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(
-                        text = "Последнее событие",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = tokens.accent
-                    )
-                    Text(
-                        text = "Записей пока нет — добавьте событие в My Timeline",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = tokens.textSecondary,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
+        val dummyGuard = false
+        if (dummyGuard) {
+            Spacer(modifier = Modifier.height(0.dp))
         } else {
             val eventDateText = remember(event.eventEpochDay, event.createdAtMillis) {
                 val date = if (event.eventEpochDay != null) {
@@ -651,12 +659,12 @@ private fun LastEventCompactCard(
                     ) {
                         Icon(
                             imageVector = McIcons.Idea,
-                            contentDescription = "Последнее событие",
+                            contentDescription = tr("Последнее событие", "Latest event"),
                             tint = tokens.accent,
                             modifier = Modifier.size(16.dp)
                         )
                         Text(
-                            text = "Последнее событие",
+                            text = tr("Последнее событие", "Latest event"),
                             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
                             color = tokens.accent
                         )
@@ -671,7 +679,7 @@ private fun LastEventCompactCard(
                             border = BorderStroke(1.dp, tokens.accent.copy(alpha = 0.35f))
                         ) {
                             Text(
-                                text = event.category.ifBlank { "Событие" },
+                                text = event.category.ifBlank { tr("Событие", "Event") },
                                 style = MaterialTheme.typography.labelSmall,
                                 color = tokens.accent,
                                 maxLines = 1,
@@ -769,13 +777,13 @@ private fun HomeRemindersCard(
                         modifier = Modifier.size(18.dp)
                     )
                     Text(
-                        text = "Напоминания",
+                        text = tr("Напоминания", "Reminders"),
                         style = MaterialTheme.typography.titleMedium,
                         color = tokens.textPrimary
                     )
                 }
                 Text(
-                    text = "$activeRemindersCount активн.",
+                    text = tr("$activeRemindersCount активн.", "$activeRemindersCount active"),
                     style = MaterialTheme.typography.labelSmall.copy(fontFamily = MonoTabularFontFamily),
                     color = tokens.accent
                 )
@@ -813,7 +821,7 @@ private fun HomeRemindersCard(
 
             if (activeRemindersCount > 4) {
                 Text(
-                    text = "Показать все ($activeRemindersCount)",
+                    text = tr("Показать все ($activeRemindersCount)", "Show all ($activeRemindersCount)"),
                     style = MaterialTheme.typography.labelSmall,
                     color = tokens.accent,
                     modifier = Modifier
@@ -839,7 +847,7 @@ private fun HomeDeadlinesCard(
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(
-                text = "Ближайшие сроки проектов",
+                text = tr("Ближайшие сроки проектов", "Upcoming project deadlines"),
                 style = MaterialTheme.typography.titleMedium,
                 color = tokens.textPrimary
             )
@@ -875,6 +883,8 @@ private fun AnimatedReminderHomeRow(
     onComplete: () -> Unit
 ) {
     val tokens = LocalMcTheme.current
+    val lang = LocalAppLanguage.current
+    val locale = remember(lang) { if (lang == "en") Locale.ENGLISH else Locale("ru") }
     val bgColor by animateColorAsState(
         targetValue = if (checked) tokens.success.copy(alpha = 0.18f) else tokens.cardSurfaceElevated,
         animationSpec = tween(240),
@@ -899,10 +909,10 @@ private fun AnimatedReminderHomeRow(
         else -> tokens.accent
     }
     val subText = when (val due = reminder.dueEpochDay) {
-        null -> "Без срока"
-        todayEpoch -> "Сегодня"
-        todayEpoch + 1 -> "Завтра"
-        else -> LocalDate.ofEpochDay(due).format(DateTimeFormatter.ofPattern("d MMM", Locale("ru")))
+        null -> tr("Без срока", "No due date")
+        todayEpoch -> tr("Сегодня", "Today")
+        todayEpoch + 1 -> tr("Завтра", "Tomorrow")
+        else -> LocalDate.ofEpochDay(due).format(DateTimeFormatter.ofPattern("d MMM", locale))
     }
 
     Surface(
@@ -998,9 +1008,9 @@ private fun MindTelegramButton(
                 )
                 Text(
                     text = when {
-                        botConfigured && channel.isNotBlank() -> "$channel · Бот готов к посту"
-                        channel.isNotBlank() -> "$channel · Нажмите для записи"
-                        else -> "Опубликовать пост с фото/видео в канал"
+                        botConfigured && channel.isNotBlank() -> tr("$channel · Бот готов к посту", "$channel · Bot ready")
+                        channel.isNotBlank() -> tr("$channel · Нажмите для записи", "$channel · Tap to write")
+                        else -> tr("Опубликовать пост с фото/видео в канал", "Publish photo/video post to channel")
                     },
                     style = MaterialTheme.typography.labelMedium,
                     color = if (botConfigured || channel.isNotBlank()) telegramAccent else tokens.textMuted,
@@ -1049,12 +1059,12 @@ private fun FocusHeroCard(
 
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "Фокус сегодня",
+                    text = tr("Фокус сегодня", "Focus today"),
                     style = MaterialTheme.typography.labelMedium,
                     color = tokens.accent
                 )
                 Text(
-                    text = "$todayMinutes / $goalMinutes мин",
+                    text = tr("$todayMinutes / $goalMinutes мин", "$todayMinutes / $goalMinutes min"),
                     style = MaterialTheme.typography.titleLarge.copy(
                         fontFamily = MonoTabularFontFamily,
                         fontWeight = FontWeight.Bold,
@@ -1065,7 +1075,7 @@ private fun FocusHeroCard(
             }
 
             GlassButton(
-                text = "Старт",
+                text = tr("Старт", "Start"),
                 icon = McIcons.Focus,
                 onClick = onEnterFocus,
                 primary = true,
@@ -1076,34 +1086,124 @@ private fun FocusHeroCard(
 }
 
 @Composable
-private fun DailyThoughtCard(
-    thought: String,
-    dateLine: String,
+private fun HomeProgressCard(
+    todayMinutes: Int,
+    goalMinutes: Int,
+    focusStats: FocusProgressStats,
+    onOpenProgress: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val tokens = LocalMcTheme.current
-    GlassCard(modifier = modifier) {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    val lang = LocalAppLanguage.current
+    val totalHours = focusStats.totalSeconds / 3600L
+    val totalMins = (focusStats.totalSeconds % 3600L) / 60L
+    val totalStr = if (totalHours > 0L) {
+        tr("${totalHours}ч ${totalMins}м", "${totalHours}h ${totalMins}m")
+    } else {
+        tr("${totalMins} мин", "$totalMins min")
+    }
+    val bars = remember(focusStats.last7DaysMinutes) {
+        val src = focusStats.last7DaysMinutes.takeLast(7).map { it.second.toInt() }
+        if (src.isEmpty()) List(7) { 0 } else src
+    }
+    val maxBar = remember(bars, goalMinutes) {
+        maxOf(goalMinutes, bars.maxOrNull() ?: 0, 1)
+    }
+
+    GlassCard(
+        onClick = onOpenProgress,
+        modifier = modifier.testTag("home_progress_card")
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = McIcons.Progress,
+                        contentDescription = null,
+                        tint = tokens.accent,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        text = tr("Прогресс", "Progress"),
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = tokens.textPrimary
+                    )
+                }
+                Text(
+                    text = tr("Серия ${focusStats.currentStreakDays} дн.", "Streak ${focusStats.currentStreakDays}d"),
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        fontFamily = MonoTabularFontFamily,
+                        fontWeight = FontWeight.SemiBold
+                    ),
+                    color = tokens.accent
+                )
+            }
+
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Text(
-                    text = "DAILY THOUGHT",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = tokens.accent
-                )
-                Text(
-                    text = dateLine,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = tokens.textMuted
-                )
+                Column {
+                    Text(
+                        text = tr("Сегодня", "Today"),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = tokens.textMuted
+                    )
+                    Text(
+                        text = tr("$todayMinutes / $goalMinutes мин", "$todayMinutes / $goalMinutes min"),
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            fontFamily = MonoTabularFontFamily,
+                            fontWeight = FontWeight.Bold
+                        ),
+                        color = tokens.textPrimary
+                    )
+                }
+                Column(horizontalAlignment = Alignment.End) {
+                    Text(
+                        text = tr("Всего фокуса", "Total focus"),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = tokens.textMuted
+                    )
+                    Text(
+                        text = "$totalStr · ${focusStats.totalSessions} ${tr(lang, "сесс.", "sess.")}",
+                        style = MaterialTheme.typography.titleSmall.copy(
+                            fontFamily = MonoTabularFontFamily,
+                            fontWeight = FontWeight.SemiBold
+                        ),
+                        color = tokens.textSecondary
+                    )
+                }
             }
-            Text(
-                text = thought,
-                style = MaterialTheme.typography.bodyLarge,
-                color = tokens.textPrimary
-            )
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(34.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.Bottom
+            ) {
+                bars.forEachIndexed { idx, mins ->
+                    val frac = (mins.toFloat() / maxBar.toFloat()).coerceIn(0.08f, 1f)
+                    val isToday = idx == bars.lastIndex
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height((frac * 32f).dp)
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(
+                                if (isToday) tokens.accent
+                                else tokens.accent.copy(alpha = if (mins > 0) 0.45f else 0.14f)
+                            )
+                    )
+                }
+            }
         }
     }
 }

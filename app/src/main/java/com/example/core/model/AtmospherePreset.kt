@@ -56,10 +56,12 @@ data class AtmosphereConfig(
     val focusAmoledBlack: Boolean = true,
     val focusBgImageUri: String? = null,
     // Knowledge Graph space physics & What If simulator
-    val graphSpacePhysicsEnabled: Boolean = true,
-    val whatIfEnabled: Boolean = true,
+    val graphSpacePhysicsEnabled: Boolean = false,
+    val whatIfEnabled: Boolean = false,
     // Manual override for Samsung DeX Special mode
-    val forceDeXMode: Boolean = false
+    val forceDeXMode: Boolean = false,
+    // UI Language ("ru" or "en")
+    val appLanguage: String = "ru"
 ) {
     val preset: AtmospherePreset
         get() = AtmospherePresets.byId(presetId)

@@ -7,11 +7,13 @@ import android.os.Bundle
 import android.view.KeyEvent
 import android.view.inputmethod.InputMethodManager
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -78,6 +80,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
@@ -96,10 +99,12 @@ import androidx.navigation.compose.rememberNavController
 import com.example.core.ai.configureAppCheck
 import com.example.core.designsystem.GlassCard
 import com.example.core.designsystem.LiquidLightBackground
+import com.example.core.designsystem.LocalAppLanguage
 import com.example.core.designsystem.LocalMcTheme
 import com.example.core.designsystem.MainCharacterTheme
 import com.example.core.designsystem.McIcons
 import com.example.core.designsystem.MonoTabularFontFamily
+import com.example.core.designsystem.tr
 import com.example.core.system.DeXModeDetector
 import com.example.data.local.ReminderEntity
 import com.example.feature.ai.AiAssistantScreen
@@ -171,6 +176,7 @@ class MainActivity : ComponentActivity() {
 
             var isMusicRoute by remember { mutableStateOf(false) }
             var isGraphOpen by remember { mutableStateOf(false) }
+            var musicArtworkCenter by remember { mutableStateOf(Offset(0.5f, 0.43f)) }
 
             val effectiveAtmosphere = if (focusState.isActive) {
                 atmosphere.copy(amoledBlackEnabled = atmosphere.focusAmoledBlack)
@@ -187,7 +193,8 @@ class MainActivity : ComponentActivity() {
                     isMusicMode = isMusicRoute && !focusState.isActive,
                     isGraphScreen = isGraphOpen,
                     isPlayingMusic = playerState.isPlaying,
-                    musicVolume = playerState.volume
+                    musicVolume = playerState.volume,
+                    musicGlowCenter = if (isMusicRoute && !focusState.isActive) musicArtworkCenter else Offset(0.5f, 0.43f)
                 ) {
                     MainCommandCenterHost(
                         viewModel = viewModel,
@@ -198,8 +205,14 @@ class MainActivity : ComponentActivity() {
                         isGraphOpen = isGraphOpen,
                         pendingDeepRoute = pendingDeepRoute,
                         onConsumeDeepRoute = { pendingDeepRoute = null },
-                        onRouteChanged = { isMusicRoute = (it == "music") },
+                        onRouteChanged = { route ->
+                            isMusicRoute = (route == "music")
+                            if (route != "music") {
+                                musicArtworkCenter = Offset(0.5f, 0.43f)
+                            }
+                        },
                         onGraphVisibilityChanged = { isGraphOpen = it },
+                        onMusicArtworkCenterChanged = { musicArtworkCenter = it },
                         onRegisterKeyHandler = { handler -> dexKeyHandler = handler },
                         playerState = playerState
                     )
@@ -274,10 +287,13 @@ private fun MainCommandCenterHost(
     onConsumeDeepRoute: () -> Unit,
     onRouteChanged: (String) -> Unit,
     onGraphVisibilityChanged: (Boolean) -> Unit,
+    onMusicArtworkCenterChanged: (Offset) -> Unit,
     onRegisterKeyHandler: (((KeyEvent) -> Boolean)?) -> Unit,
     playerState: com.example.data.music.MusicPlayerState
 ) {
     val tokens = LocalMcTheme.current
+    val lang = LocalAppLanguage.current
+    val backDispatcher = LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
     val navController = rememberNavController()
     val backStack by navController.currentBackStackEntryAsState()
     val currentRoute = backStack?.destination?.route ?: "home"
@@ -304,6 +320,10 @@ private fun MainCommandCenterHost(
     val ideas by viewModel.ideas.collectAsStateWithLifecycle()
     val ideaCategories by viewModel.ideaCategories.collectAsStateWithLifecycle()
     val weightEntries by viewModel.weightEntries.collectAsStateWithLifecycle()
+    val badHabits by viewModel.badHabits.collectAsStateWithLifecycle()
+    val badHabitLogs by viewModel.badHabitLogs.collectAsStateWithLifecycle()
+    val dailyActivities by viewModel.dailyActivities.collectAsStateWithLifecycle()
+    val dailySleeps by viewModel.dailySleeps.collectAsStateWithLifecycle()
     val knowledgeGraph by viewModel.knowledgeGraph.collectAsStateWithLifecycle()
     val books by viewModel.books.collectAsStateWithLifecycle()
     val wishlist by viewModel.wishlist.collectAsStateWithLifecycle()
@@ -343,7 +363,7 @@ private fun MainCommandCenterHost(
     LaunchedEffect(isDeXMode) {
         if (isDeXMode && !notifiedDeXActive) {
             notifiedDeXActive = true
-            snackbarHostState.showSnackbar("For DeX Special активен · Горячие клавиши (F1)")
+            snackbarHostState.showSnackbar(tr(lang, "Режим DeX активен · Горячие клавиши (F1)", "DeX mode active · Shortcuts (F1)"))
         } else if (!isDeXMode) {
             notifiedDeXActive = false
         }
@@ -399,7 +419,7 @@ private fun MainCommandCenterHost(
             route == "enter_focus" -> showFocusConfirmDialog = true
             route == "what_if" && !atmosphere.whatIfEnabled -> Unit
             route == "assistant" && !hasAiApiKey -> {
-                viewModel.showBanner("Чтобы открыть ИИ-помощника, добавьте API-ключ в Настройках")
+                viewModel.showBanner(tr(lang, "Чтобы открыть ИИ-помощника, добавьте API-ключ в Настройках", "Add an API key in Settings to open AI Assistant"))
             }
             else -> {
                 navController.navigate(route) {
@@ -484,7 +504,13 @@ private fun MainCommandCenterHost(
                         true
                     }
                     currentRoute == "music" -> {
-                        if (!navController.popBackStack()) navigateTo("home")
+                        backDispatcher?.onBackPressed() ?: run {
+                            if (!navController.popBackStack()) navigateTo("home")
+                        }
+                        true
+                    }
+                    backDispatcher?.hasEnabledCallbacks() == true || navController.previousBackStackEntry != null -> {
+                        backDispatcher?.onBackPressed()
                         true
                     }
                     else -> false
@@ -545,35 +571,35 @@ private fun MainCommandCenterHost(
         } else {
 
     // Bottom bar keeps: Дом, Фокус, Напоминания, Финансы, Все разделы
-    val phoneTabs = remember {
+    val phoneTabs = remember(lang) {
         listOf(
-            NavDestination("home", "Дом", McIcons.Home),
-            NavDestination("enter_focus", "Фокус", McIcons.Focus),
-            NavDestination("reminders", "Напоминания", McIcons.Reminders),
-            NavDestination("finance", "Финансы", McIcons.Finance)
+            NavDestination("home", tr(lang, "Дом", "Home"), McIcons.Home),
+            NavDestination("enter_focus", tr(lang, "Фокус", "Focus"), McIcons.Focus),
+            NavDestination("reminders", tr(lang, "Напоминания", "Reminders"), McIcons.Reminders),
+            NavDestination("finance", tr(lang, "Финансы", "Finance"), McIcons.Finance)
         )
     }
 
-    val allSections = remember(atmosphere.whatIfEnabled, hasAiApiKey) {
+    val allSections = remember(atmosphere.whatIfEnabled, hasAiApiKey, lang) {
         buildList {
-            add(NavDestination("home", "Дом", McIcons.Home))
+            add(NavDestination("home", tr(lang, "Дом", "Home"), McIcons.Home))
             if (hasAiApiKey) {
-                add(NavDestination("assistant", "ИИ-помощник", McIcons.Assistant))
+                add(NavDestination("assistant", tr(lang, "ИИ-помощник", "AI Assistant"), McIcons.Assistant))
             }
-            add(NavDestination("reminders", "Напоминания", McIcons.Reminders))
-            add(NavDestination("finance", "Финансы", McIcons.Finance))
-            add(NavDestination("projects", "Проекты", McIcons.Projects))
-            add(NavDestination("ideas", "My Timeline", McIcons.Idea))
-            add(NavDestination("knowledge", "База знаний", McIcons.Knowledge))
-            add(NavDestination("library", "Library & Wishlist", McIcons.Library))
-            add(NavDestination("challenges", "Вызовы", McIcons.Challenges))
+            add(NavDestination("reminders", tr(lang, "Напоминания", "Reminders"), McIcons.Reminders))
+            add(NavDestination("finance", tr(lang, "Финансы", "Finance"), McIcons.Finance))
+            add(NavDestination("projects", tr(lang, "Проекты", "Projects"), McIcons.Projects))
+            add(NavDestination("ideas", tr(lang, "Хронология", "My Timeline"), McIcons.Idea))
+            add(NavDestination("knowledge", tr(lang, "База знаний", "Knowledge Base"), McIcons.Knowledge))
+            add(NavDestination("library", tr(lang, "Библиотека и желания", "Library & Wishlist"), McIcons.Library))
+            add(NavDestination("challenges", tr(lang, "Вызовы", "Challenges"), McIcons.Challenges))
             if (atmosphere.whatIfEnabled) {
                 add(NavDestination("what_if", "What If", McIcons.WhatIf))
             }
-            add(NavDestination("music", "Музыка", McIcons.Music))
-            add(NavDestination("progress", "Progress", McIcons.Progress))
-            add(NavDestination("archive", "Archive", McIcons.Archive))
-            add(NavDestination("profile", "Профиль", McIcons.Profile))
+            add(NavDestination("music", tr(lang, "Музыка", "Music"), McIcons.Music))
+            add(NavDestination("progress", tr(lang, "Прогресс", "Progress"), McIcons.Progress))
+            add(NavDestination("archive", tr(lang, "Архив", "Archive"), McIcons.Archive))
+            add(NavDestination("profile", tr(lang, "Профиль", "Profile"), McIcons.Profile))
         }
     }
 
@@ -653,13 +679,13 @@ private fun MainCommandCenterHost(
                                 icon = {
                                     Icon(
                                         imageVector = McIcons.More,
-                                        contentDescription = "Все разделы",
+                                        contentDescription = tr("Все разделы", "All sections"),
                                         modifier = Modifier.size(21.dp)
                                     )
                                 },
                                 label = {
                                     Text(
-                                        text = "Все разделы",
+                                        text = tr("Все разделы", "All sections"),
                                         style = MaterialTheme.typography.labelMedium.copy(fontSize = 10.sp),
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
@@ -705,8 +731,8 @@ private fun MainCommandCenterHost(
                         NavigationRailItem(
                             selected = false,
                             onClick = { showFocusConfirmDialog = true },
-                            icon = { Icon(McIcons.Focus, contentDescription = "Войти в фокус") },
-                            label = { Text("Фокус", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            icon = { Icon(McIcons.Focus, contentDescription = tr("Войти в фокус", "Enter Focus")) },
+                            label = { Text(tr("Фокус", "Focus"), maxLines = 1, overflow = TextOverflow.Ellipsis) },
                             colors = NavigationRailItemDefaults.colors(
                                 unselectedIconColor = tokens.accent,
                                 unselectedTextColor = tokens.accent
@@ -761,17 +787,17 @@ private fun MainCommandCenterHost(
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.DesktopWindows,
-                                    contentDescription = "For DeX Special",
+                                    contentDescription = tr("Режим DeX", "DeX Mode"),
                                     tint = tokens.accent,
                                     modifier = Modifier.size(16.dp)
                                 )
                                 Text(
-                                    text = "For DeX Special",
+                                    text = tr("Режим DeX", "DeX Mode"),
                                     style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                                     color = tokens.accent
                                 )
                                 Text(
-                                    text = "· Клавиши (F1)",
+                                    text = tr("· Клавиши (F1)", "· Keys (F1)"),
                                     style = MaterialTheme.typography.labelMedium,
                                     color = tokens.textSecondary
                                 )
@@ -938,6 +964,7 @@ private fun MainCommandCenterHost(
                             val contextSnapshot = remember(
                                 profile, focusSettings, focusStats, projects, milestones, actions,
                                 reminders, transactions, challenges, challengeDays, weightEntries,
+                                badHabits, badHabitLogs, dailyActivities, dailySleeps,
                                 ideas, knowledgeGraph, books, wishlist, whatIfScenarios
                             ) {
                                 viewModel.buildAiContextSnapshot()
@@ -968,16 +995,15 @@ private fun MainCommandCenterHost(
                                 onShowMessage = { viewModel.showBanner(it) }
                             )
                         }
-                        composable("music") {
+                        composable(
+                            route = "music",
+                            exitTransition = { ExitTransition.None },
+                            popExitTransition = { ExitTransition.None }
+                        ) {
                             MusicScreen(
                                 library = musicLibrary,
                                 playerState = playerState,
                                 musicController = viewModel.musicController,
-                                telegramBotConfigured = telegramBotToken.isNotBlank() &&
-                                    (telegramChatId.isNotBlank() || profile.telegramChannel.isNotBlank()),
-                                onUploadTrackToTelegram = { track, onComplete ->
-                                    viewModel.uploadTrackToTelegram(track = track, onComplete = onComplete)
-                                },
                                 onRefreshScan = { viewModel.scanMusicLibrary() },
                                 onAddSafFolder = { viewModel.addSafMusicFolder(it) },
                                 onPermissionResult = { viewModel.refreshMusicScanStatus(forceRescan = true) },
@@ -991,6 +1017,7 @@ private fun MainCommandCenterHost(
                                 onAddTrackToPlaylist = { plId, uri -> viewModel.addTrackToPlaylist(plId, uri) },
                                 onRemovePlaylistTrack = { id -> viewModel.removeTrackFromPlaylist(id) },
                                 onMovePlaylistTrack = { plId, from, to -> viewModel.movePlaylistTrack(plId, from, to) },
+                                onArtworkCenterChanged = onMusicArtworkCenterChanged,
                                 onClose = {
                                     if (!navController.popBackStack()) {
                                         navController.navigate("home") {
@@ -1019,6 +1046,10 @@ private fun MainCommandCenterHost(
                                 initialTab = 0,
                                 profile = profile,
                                 weightEntries = weightEntries,
+                                badHabits = badHabits,
+                                badHabitLogs = badHabitLogs,
+                                dailyActivities = dailyActivities,
+                                dailySleeps = dailySleeps,
                                 atmosphere = atmosphere,
                                 focusSettings = focusSettings,
                                 notificationSettings = notificationSettings,
@@ -1034,6 +1065,16 @@ private fun MainCommandCenterHost(
                                 onUpdateProfile = { viewModel.updateProfile(it) },
                                 onUpsertWeightEntry = { viewModel.upsertWeightEntry(it) },
                                 onDeleteWeightEntry = { viewModel.deleteWeightEntry(it) },
+                                onUpsertBadHabit = { viewModel.upsertBadHabit(it) },
+                                onDeleteBadHabit = { viewModel.deleteBadHabit(it) },
+                                onSetBadHabitDayStatus = { hId, day, relapsed, note ->
+                                    viewModel.setBadHabitDayStatus(hId, day, relapsed, note)
+                                },
+                                onClearBadHabitDayLog = { hId, day -> viewModel.clearBadHabitDayLog(hId, day) },
+                                onUpsertDailyActivity = { viewModel.upsertDailyActivity(it) },
+                                onDeleteDailyActivity = { viewModel.deleteDailyActivity(it) },
+                                onUpsertDailySleep = { viewModel.upsertDailySleep(it) },
+                                onDeleteDailySleep = { viewModel.deleteDailySleep(it) },
                                 onUpdateAtmosphere = { viewModel.updateAtmosphere(it) },
                                 onUpdateFocusSettings = { viewModel.updateFocusSettings(it) },
                                 onUpdateNotifications = { viewModel.updateNotifications(it) },
@@ -1076,10 +1117,13 @@ private fun MainCommandCenterHost(
     if (showFocusConfirmDialog) {
         AlertDialog(
             onDismissRequest = { showFocusConfirmDialog = false },
-            title = { Text("Войти в режим фокуса?") },
+            title = { Text(tr("Войти в режим фокуса?", "Enter Focus mode?")) },
             text = {
                 Text(
-                    "Экран переключится в чистый AMOLED-режим с секундомером и мини-плеером. Цель на день: ${focusSettings.dailyGoalMinutes} мин."
+                    tr(
+                        "Экран переключится в чистый AMOLED-режим с секундомером и мини-плеером. Цель на день: ${focusSettings.dailyGoalMinutes} мин.",
+                        "Switches to pure AMOLED mode with stopwatch and mini-player. Daily goal: ${focusSettings.dailyGoalMinutes} min."
+                    )
                 )
             },
             confirmButton = {
@@ -1088,10 +1132,10 @@ private fun MainCommandCenterHost(
                         showFocusConfirmDialog = false
                         viewModel.enterFocusMode()
                     }
-                ) { Text("Начать фокус") }
+                ) { Text(tr("Начать фокус", "Start Focus")) }
             },
             dismissButton = {
-                TextButton(onClick = { showFocusConfirmDialog = false }) { Text("Отмена") }
+                TextButton(onClick = { showFocusConfirmDialog = false }) { Text(tr("Отмена", "Cancel")) }
             }
         )
     }
@@ -1101,25 +1145,25 @@ private fun MainCommandCenterHost(
             onDismissRequest = { showMoreSheet = false },
             containerColor = tokens.glassSurfaceElevated
         ) {
-            val extraRoutes = remember(atmosphere.whatIfEnabled, hasAiApiKey) {
+            val extraRoutes = remember(atmosphere.whatIfEnabled, hasAiApiKey, lang) {
                 buildList {
                     if (hasAiApiKey) {
-                        add(NavDestination("assistant", "ИИ-помощник", McIcons.Assistant))
+                        add(NavDestination("assistant", tr(lang, "ИИ-помощник", "AI Assistant"), McIcons.Assistant))
                     }
-                    add(NavDestination("projects", "Проекты", McIcons.Projects))
-                    add(NavDestination("challenges", "Вызовы", McIcons.Challenges))
-                    add(NavDestination("reminders", "Напоминания", McIcons.Reminders))
-                    add(NavDestination("finance", "Финансы", McIcons.Finance))
-                    add(NavDestination("profile", "Профиль и настройки", McIcons.Profile))
-                    add(NavDestination("ideas", "My Timeline", McIcons.Idea))
-                    add(NavDestination("knowledge", "База знаний", McIcons.Knowledge))
-                    add(NavDestination("library", "Library & Wishlist", McIcons.Library))
+                    add(NavDestination("projects", tr(lang, "Проекты", "Projects"), McIcons.Projects))
+                    add(NavDestination("challenges", tr(lang, "Вызовы", "Challenges"), McIcons.Challenges))
+                    add(NavDestination("reminders", tr(lang, "Напоминания", "Reminders"), McIcons.Reminders))
+                    add(NavDestination("finance", tr(lang, "Финансы", "Finance"), McIcons.Finance))
+                    add(NavDestination("profile", tr(lang, "Профиль и настройки", "Profile & Settings"), McIcons.Profile))
+                    add(NavDestination("ideas", tr(lang, "Хронология", "My Timeline"), McIcons.Idea))
+                    add(NavDestination("knowledge", tr(lang, "База знаний", "Knowledge Base"), McIcons.Knowledge))
+                    add(NavDestination("library", tr(lang, "Библиотека и желания", "Library & Wishlist"), McIcons.Library))
                     if (atmosphere.whatIfEnabled) {
                         add(NavDestination("what_if", "What If", McIcons.WhatIf))
                     }
-                    add(NavDestination("music", "Музыка", McIcons.Music))
-                    add(NavDestination("progress", "Progress", McIcons.Progress))
-                    add(NavDestination("archive", "Archive", McIcons.Archive))
+                    add(NavDestination("music", tr(lang, "Музыка", "Music"), McIcons.Music))
+                    add(NavDestination("progress", tr(lang, "Прогресс", "Progress"), McIcons.Progress))
+                    add(NavDestination("archive", tr(lang, "Архив", "Archive"), McIcons.Archive))
                 }
             }
             LazyColumn(
@@ -1130,7 +1174,7 @@ private fun MainCommandCenterHost(
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 item {
-                    Text("Все разделы", style = MaterialTheme.typography.titleLarge, color = tokens.textPrimary)
+                    Text(tr("Все разделы", "All sections"), style = MaterialTheme.typography.titleLarge, color = tokens.textPrimary)
                 }
                 items(extraRoutes, key = { it.route }) { dest ->
                     GlassCard(
@@ -1158,6 +1202,7 @@ private fun MainCommandCenterHost(
     }
 
     if (showDeXHotkeysDialog) {
+        val dexShortcuts = remember(lang) { DeXModeDetector.shortcutsFor(lang) }
         AlertDialog(
             onDismissRequest = { showDeXHotkeysDialog = false },
             title = {
@@ -1166,7 +1211,7 @@ private fun MainCommandCenterHost(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Icon(Icons.Rounded.DesktopWindows, contentDescription = null, tint = tokens.accent)
-                    Text("For DeX Special · Горячие клавиши")
+                    Text(tr("Режим DeX · Горячие клавиши", "DeX Mode · Shortcuts"))
                 }
             },
             text = {
@@ -1176,7 +1221,7 @@ private fun MainCommandCenterHost(
                         .heightIn(max = 380.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    items(DeXModeDetector.shortcuts, key = { it.keys }) { item ->
+                    items(dexShortcuts, key = { it.keys }) { item ->
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -1208,7 +1253,7 @@ private fun MainCommandCenterHost(
                 }
             },
             confirmButton = {
-                TextButton(onClick = { showDeXHotkeysDialog = false }) { Text("Закрыть") }
+                TextButton(onClick = { showDeXHotkeysDialog = false }) { Text(tr("Закрыть", "Close")) }
             }
         )
     }

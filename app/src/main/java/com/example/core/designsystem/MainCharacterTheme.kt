@@ -246,7 +246,10 @@ fun MainCharacterTheme(
         onError = Color(0xFF140909)
     )
 
-    CompositionLocalProvider(LocalMcTheme provides tokens) {
+    CompositionLocalProvider(
+        LocalMcTheme provides tokens,
+        LocalAppLanguage provides atmosphere.appLanguage
+    ) {
         MaterialTheme(
             colorScheme = colorScheme,
             typography = McTypography,

@@ -7,22 +7,26 @@ enum class CurrencyCode(val symbol: String, val label: String) {
     USD("$", "USD")
 }
 
-enum class WishlistType(val label: String) {
-    TRAVEL("Путешествия"),
-    PURCHASE("Покупки"),
-    EVENT("События"),
-    PLACE("Места"),
-    ACHIEVEMENT("Достижения")
+enum class WishlistType(val label: String, val labelEn: String = label) {
+    TRAVEL("Путешествия", "Travel"),
+    PURCHASE("Покупки", "Purchases"),
+    EVENT("События", "Events"),
+    PLACE("Места", "Places"),
+    ACHIEVEMENT("Достижения", "Achievements");
+
+    fun displayLabel(lang: String): String = if (lang == "en") labelEn else label
 }
 
-enum class ArchiveItemType(val label: String) {
-    FOCUS("Фокус"),
-    PROJECT("Проект"),
-    IDEA("My Timeline"),
-    NOTE("База знаний"),
-    CHALLENGE("Вызов"),
-    BOOK("Книга"),
-    ACHIEVEMENT("Достижение")
+enum class ArchiveItemType(val label: String, val labelEn: String = label) {
+    FOCUS("Фокус", "Focus"),
+    PROJECT("Проект", "Project"),
+    IDEA("Хронология", "My Timeline"),
+    NOTE("База знаний", "Knowledge Base"),
+    CHALLENGE("Вызов", "Challenge"),
+    BOOK("Книга", "Book"),
+    ACHIEVEMENT("Достижение", "Achievement");
+
+    fun displayLabel(lang: String): String = if (lang == "en") labelEn else label
 }
 
 enum class RepeatMode {
@@ -31,7 +35,7 @@ enum class RepeatMode {
 
 @Immutable
 data class UserProfile(
-    val name: String = "Вова",
+    val name: String = "",
     val weightKg: String = "",
     val targetWeightKg: String = "",
     val heightCm: String = "",

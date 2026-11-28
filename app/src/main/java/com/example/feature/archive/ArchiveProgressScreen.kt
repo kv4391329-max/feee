@@ -41,10 +41,12 @@ import androidx.compose.ui.unit.dp
 import com.example.core.designsystem.EmptyStateCard
 import com.example.core.designsystem.GlassCard
 import com.example.core.designsystem.GlassChip
+import com.example.core.designsystem.LocalAppLanguage
 import com.example.core.designsystem.LocalMcTheme
 import com.example.core.designsystem.McIcons
 import com.example.core.designsystem.MonoTabularFontFamily
 import com.example.core.designsystem.SectionHeader
+import com.example.core.designsystem.tr
 import com.example.core.model.ArchiveItemType
 import com.example.core.model.ArchiveTimelineItem
 import com.example.data.repository.FocusProgressStats
@@ -61,6 +63,7 @@ fun ArchiveProgressScreen(
     modifier: Modifier = Modifier
 ) {
     val tokens = LocalMcTheme.current
+    val lang = LocalAppLanguage.current
     var activeTab by remember(initialTab) { mutableIntStateOf(initialTab) }
     var selectedType by remember { mutableStateOf<ArchiveItemType?>(null) }
 
@@ -84,15 +87,19 @@ fun ArchiveProgressScreen(
         ) {
         item(key = "ap_header") {
             SectionHeader(
-                title = if (activeTab == 0) "Progress" else "Archive",
-                subtitle = if (activeTab == 0) "Статистика фокуса и динамика по дням" else "Хронологическая лента событий"
+                title = if (activeTab == 0) tr("Прогресс", "Progress") else tr("Архив", "Archive"),
+                subtitle = if (activeTab == 0) {
+                    tr("Статистика фокуса и динамика по дням", "Focus statistics & daily trend")
+                } else {
+                    tr("Хронологическая лента событий", "Chronological event feed")
+                }
             )
         }
 
         item(key = "ap_tabs") {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                GlassChip(label = "Progress", selected = activeTab == 0, onClick = { activeTab = 0 })
-                GlassChip(label = "Archive (${timeline.size})", selected = activeTab == 1, onClick = { activeTab = 1 })
+                GlassChip(label = tr("Прогресс", "Progress"), selected = activeTab == 0, onClick = { activeTab = 0 })
+                GlassChip(label = tr("Архив (${timeline.size})", "Archive (${timeline.size})"), selected = activeTab == 1, onClick = { activeTab = 1 })
             }
         }
 
@@ -355,14 +362,14 @@ fun ArchiveProgressScreen(
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     item(key = "arch_all") {
                         GlassChip(
-                            label = "Все",
+                            label = tr("Все", "All"),
                             selected = selectedType == null,
                             onClick = { selectedType = null }
                         )
                     }
                     items(ArchiveItemType.entries, key = { it.name }) { t ->
                         GlassChip(
-                            label = t.label,
+                            label = t.displayLabel(lang),
                             selected = selectedType == t,
                             onClick = { selectedType = t }
                         )
@@ -374,8 +381,11 @@ fun ArchiveProgressScreen(
                 item(key = "arch_empty") {
                     EmptyStateCard(
                         icon = McIcons.Archive,
-                        title = "Архив пока пуст",
-                        description = "Здесь в реальном времени появляются завершённые фокус-сессии, проекты, идеи, заметки, вызовы, книги и достижения."
+                        title = tr("Архив пока пуст", "Archive is empty"),
+                        description = tr(
+                            "Здесь в реальном времени появляются завершённые фокус-сессии, проекты, идеи, заметки, вызовы, книги и достижения.",
+                            "Completed focus sessions, projects, events, notes, challenges, books and milestones appear here."
+                        )
                     )
                 }
             } else if (isWide) {
@@ -398,7 +408,7 @@ fun ArchiveProgressScreen(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.SpaceBetween
                                     ) {
-                                        Text(item.type.label, style = MaterialTheme.typography.labelSmall, color = tokens.accent)
+                                        Text(item.type.displayLabel(lang), style = MaterialTheme.typography.labelSmall, color = tokens.accent)
                                         Text(dt, style = MaterialTheme.typography.labelSmall, color = tokens.textMuted)
                                     }
                                     Text(item.title, style = MaterialTheme.typography.titleMedium, color = tokens.textPrimary)
@@ -426,7 +436,7 @@ fun ArchiveProgressScreen(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
-                                Text(item.type.label, style = MaterialTheme.typography.labelSmall, color = tokens.accent)
+                                Text(item.type.displayLabel(lang), style = MaterialTheme.typography.labelSmall, color = tokens.accent)
                                 Text(dt, style = MaterialTheme.typography.labelSmall, color = tokens.textMuted)
                             }
                             Text(item.title, style = MaterialTheme.typography.titleMedium, color = tokens.textPrimary)

@@ -73,6 +73,7 @@ import com.example.core.designsystem.GlassCard
 import com.example.core.designsystem.GlassChip
 import com.example.core.designsystem.LocalMcTheme
 import com.example.core.designsystem.McIcons
+import com.example.core.designsystem.tr
 import com.example.core.designsystem.MonoTabularFontFamily
 import com.example.core.designsystem.SectionHeader
 import com.example.core.model.DefaultTimelineCategories
@@ -215,8 +216,11 @@ fun IdeaVaultScreen(
         ) {
         item(key = "timeline_header") {
             SectionHeader(
-                title = "My Timeline",
-                subtitle = "События: ${ideas.size} · Фото: $totalPhotosCount · Локальный архив жизни",
+                title = tr("Хронология", "My Timeline"),
+                subtitle = tr(
+                    "События: ${ideas.size} · Фото: $totalPhotosCount · Локальный архив жизни",
+                    "Events: ${ideas.size} · Photos: $totalPhotosCount · Local life archive"
+                ),
                 trailing = {
                     Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                         IconButton(
@@ -452,9 +456,12 @@ fun IdeaVaultScreen(
             modifier = Modifier
                 .fillMaxWidth(0.92f)
                 .widthIn(max = 520.dp),
-            title = { Text("Удалить событие?") },
+            title = { Text(tr("Удалить событие?", "Delete event?")) },
             text = {
-                Text("Запись «${entry.title}» (${formatEpochDayFull(resolveIdeaEpochDay(entry))}) будет удалена из My Timeline.")
+                Text(tr(
+                    "Запись «${entry.title}» (${formatEpochDayFull(resolveIdeaEpochDay(entry))}) будет удалена из Хронологии.",
+                    "Entry \"${entry.title}\" (${formatEpochDayFull(resolveIdeaEpochDay(entry))}) will be removed from My Timeline."
+                ))
             },
             confirmButton = {
                 TextButton(

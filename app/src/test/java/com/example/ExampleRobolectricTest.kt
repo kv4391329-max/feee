@@ -183,8 +183,15 @@ class ExampleRobolectricTest {
         assertEquals(false, prefJson.getBoolean("atm_graph_space_physics"))
         assertEquals(0.85, prefJson.getDouble("atm_card_shadow_intensity"), 0.01)
         assertEquals(false, com.example.core.model.AtmosphereConfig().amoledBlackEnabled)
+        assertEquals(false, com.example.core.model.AtmosphereConfig().graphSpacePhysicsEnabled)
         assertEquals(0.6f, com.example.core.model.AtmosphereConfig().cardShadowIntensity, 0.001f)
-        assertEquals("Вова", com.example.core.model.UserProfile().name)
+        assertEquals("", com.example.core.model.UserProfile().name)
+        assertEquals("", com.example.core.model.UserProfile().weightKg)
+        assertEquals("", com.example.core.model.UserProfile().heightCm)
+        assertEquals(false, com.example.core.model.AtmosphereConfig().whatIfEnabled)
+        assertEquals("ru", com.example.core.model.AtmosphereConfig().appLanguage)
+        assertEquals(false, prefs.atmosphereFlow.first().whatIfEnabled)
+        assertEquals("ru", prefs.atmosphereFlow.first().appLanguage)
         assertEquals(140, prefJson.getInt("focus_flash_boost_percent"))
         assertEquals(50, com.example.core.model.FocusSettings().focusFlashBoostPercent)
         db.close()
@@ -531,67 +538,68 @@ class ExampleRobolectricTest {
             db.execSQL("CREATE INDEX IF NOT EXISTS `index_playlist_tracks_trackUri` ON `playlist_tracks` (`trackUri`)")
         }
 
-        // 1 -> 5
-        val db1Name = "room_full_mig_1_5.db"
+        // 1 -> 6
+        val db1Name = "room_full_mig_1_6.db"
         createLegacyDb(db1Name, 1) { db ->
             execV1Tables(db)
             db.execSQL("INSERT INTO ideas (id, title, body, category, imageUri, linkUrl, createdAtMillis) VALUES (1, 'v1', 'body', 'Cat', NULL, '', 1728000000000)")
         }
-        val migrated1To5 = Room.databaseBuilder(context, AppDatabase::class.java, db1Name)
-            .addMigrations(AppDatabase.MIGRATION_1_2, AppDatabase.MIGRATION_2_3, AppDatabase.MIGRATION_3_4, AppDatabase.MIGRATION_4_5)
+        val migrated1To6 = Room.databaseBuilder(context, AppDatabase::class.java, db1Name)
+            .addMigrations(AppDatabase.MIGRATION_1_2, AppDatabase.MIGRATION_2_3, AppDatabase.MIGRATION_3_4, AppDatabase.MIGRATION_4_5, AppDatabase.MIGRATION_5_6)
             .allowMainThreadQueries()
             .build()
-        assertEquals(1, migrated1To5.ideaDao().getAllOnce().size)
-        assertTrue(migrated1To5.reminderDao().getAllOnce().isEmpty())
-        assertTrue(migrated1To5.healthDao().getWeightEntriesOnce().isEmpty())
-        migrated1To5.close()
+        assertEquals(1, migrated1To6.ideaDao().getAllOnce().size)
+        assertTrue(migrated1To6.reminderDao().getAllOnce().isEmpty())
+        assertTrue(migrated1To6.healthDao().getWeightEntriesOnce().isEmpty())
+        assertTrue(migrated1To6.healthDao().getBadHabitsOnce().isEmpty())
+        migrated1To6.close()
         context.deleteDatabase(db1Name)
 
-        // 2 -> 5
-        val db2Name = "room_full_mig_2_5.db"
+        // 2 -> 6
+        val db2Name = "room_full_mig_2_6.db"
         createLegacyDb(db2Name, 2) { db ->
             execV1Tables(db)
             AppDatabase.MIGRATION_1_2.migrate(db)
             db.execSQL("INSERT INTO ideas (id, title, body, category, imageUri, linkUrl, createdAtMillis) VALUES (2, 'v2', 'body', 'Cat', 'p.jpg', '', 1728000000000)")
         }
-        val migrated2To5 = Room.databaseBuilder(context, AppDatabase::class.java, db2Name)
-            .addMigrations(AppDatabase.MIGRATION_1_2, AppDatabase.MIGRATION_2_3, AppDatabase.MIGRATION_3_4, AppDatabase.MIGRATION_4_5)
+        val migrated2To6 = Room.databaseBuilder(context, AppDatabase::class.java, db2Name)
+            .addMigrations(AppDatabase.MIGRATION_1_2, AppDatabase.MIGRATION_2_3, AppDatabase.MIGRATION_3_4, AppDatabase.MIGRATION_4_5, AppDatabase.MIGRATION_5_6)
             .allowMainThreadQueries()
             .build()
-        assertEquals(1, migrated2To5.ideaDao().getAllOnce().size)
-        assertTrue(migrated2To5.whatIfDao().getScenariosOnce().isEmpty())
-        assertTrue(migrated2To5.reminderDao().getAllOnce().isEmpty())
-        migrated2To5.close()
+        assertEquals(1, migrated2To6.ideaDao().getAllOnce().size)
+        assertTrue(migrated2To6.whatIfDao().getScenariosOnce().isEmpty())
+        assertTrue(migrated2To6.reminderDao().getAllOnce().isEmpty())
+        migrated2To6.close()
         context.deleteDatabase(db2Name)
 
-        // 3 -> 5
-        val db3Name = "room_full_mig_3_5.db"
+        // 3 -> 6
+        val db3Name = "room_full_mig_3_6.db"
         createLegacyDb(db3Name, 3) { db ->
             execV1Tables(db)
             AppDatabase.MIGRATION_1_2.migrate(db)
             AppDatabase.MIGRATION_2_3.migrate(db)
         }
-        val migrated3To5 = Room.databaseBuilder(context, AppDatabase::class.java, db3Name)
-            .addMigrations(AppDatabase.MIGRATION_1_2, AppDatabase.MIGRATION_2_3, AppDatabase.MIGRATION_3_4, AppDatabase.MIGRATION_4_5)
+        val migrated3To6 = Room.databaseBuilder(context, AppDatabase::class.java, db3Name)
+            .addMigrations(AppDatabase.MIGRATION_1_2, AppDatabase.MIGRATION_2_3, AppDatabase.MIGRATION_3_4, AppDatabase.MIGRATION_4_5, AppDatabase.MIGRATION_5_6)
             .allowMainThreadQueries()
             .build()
-        assertTrue(migrated3To5.reminderDao().getAllOnce().isEmpty())
-        migrated3To5.close()
+        assertTrue(migrated3To6.reminderDao().getAllOnce().isEmpty())
+        migrated3To6.close()
         context.deleteDatabase(db3Name)
 
-        // 4 -> 5
-        val db4Name = "room_full_mig_4_5.db"
+        // 4 -> 6
+        val db4Name = "room_full_mig_4_6.db"
         createLegacyDb(db4Name, 4) { db ->
             execV1Tables(db)
             AppDatabase.MIGRATION_1_2.migrate(db)
             AppDatabase.MIGRATION_2_3.migrate(db)
             AppDatabase.MIGRATION_3_4.migrate(db)
         }
-        val migrated4To5 = Room.databaseBuilder(context, AppDatabase::class.java, db4Name)
-            .addMigrations(AppDatabase.MIGRATION_1_2, AppDatabase.MIGRATION_2_3, AppDatabase.MIGRATION_3_4, AppDatabase.MIGRATION_4_5)
+        val migrated4To6 = Room.databaseBuilder(context, AppDatabase::class.java, db4Name)
+            .addMigrations(AppDatabase.MIGRATION_1_2, AppDatabase.MIGRATION_2_3, AppDatabase.MIGRATION_3_4, AppDatabase.MIGRATION_4_5, AppDatabase.MIGRATION_5_6)
             .allowMainThreadQueries()
             .build()
-        migrated4To5.reminderDao().upsert(
+        migrated4To6.reminderDao().upsert(
             com.example.data.local.ReminderEntity(
                 title = "v5 reminder",
                 notifyEnabled = true,
@@ -599,11 +607,29 @@ class ExampleRobolectricTest {
                 notifyMinute = 45
             )
         )
-        val r5 = migrated4To5.reminderDao().getAllOnce().first()
+        val r5 = migrated4To6.reminderDao().getAllOnce().first()
         assertEquals(true, r5.notifyEnabled)
         assertEquals(18, r5.notifyHour)
         assertEquals(45, r5.notifyMinute)
-        migrated4To5.close()
+
+        val todayEpoch = LocalDate.now().toEpochDay()
+        val badHabitId = migrated4To6.healthDao().upsertBadHabit(
+            com.example.data.local.BadHabitEntity(title = "Сахар", quitEpochDay = todayEpoch)
+        )
+        migrated4To6.healthDao().upsertBadHabitLog(
+            com.example.data.local.BadHabitLogEntity(habitId = badHabitId, epochDay = todayEpoch, relapsed = false)
+        )
+        migrated4To6.healthDao().upsertDailyActivity(
+            com.example.data.local.DailyActivityEntity(epochDay = todayEpoch, activityType = "Бег", durationMinutes = 45, steps = 8200, intensity = 4)
+        )
+        migrated4To6.healthDao().upsertDailySleep(
+            com.example.data.local.DailySleepEntity(epochDay = todayEpoch, sleepHours = 7.5, qualityRating = 4)
+        )
+        assertEquals(1, migrated4To6.healthDao().getBadHabitsOnce().size)
+        assertEquals(1, migrated4To6.healthDao().getBadHabitLogsOnce().size)
+        assertEquals(45, migrated4To6.healthDao().getDailyActivitiesOnce().first().durationMinutes)
+        assertEquals(7.5, migrated4To6.healthDao().getDailySleepsOnce().first().sleepHours, 0.01)
+        migrated4To6.close()
         context.deleteDatabase(db4Name)
         Unit
     }

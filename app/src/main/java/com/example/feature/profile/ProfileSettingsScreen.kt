@@ -52,14 +52,20 @@ import com.example.core.designsystem.EmptyStateCard
 import com.example.core.designsystem.GlassButton
 import com.example.core.designsystem.GlassCard
 import com.example.core.designsystem.GlassChip
+import com.example.core.designsystem.LocalAppLanguage
 import com.example.core.designsystem.LocalMcTheme
 import com.example.core.designsystem.MonoTabularFontFamily
 import com.example.core.designsystem.SectionHeader
+import com.example.core.designsystem.tr
 import com.example.core.model.AiProviderMode
 import com.example.core.model.AtmosphereConfig
 import com.example.core.model.FocusSettings
 import com.example.core.model.NotificationSettings
 import com.example.core.model.UserProfile
+import com.example.data.local.BadHabitEntity
+import com.example.data.local.BadHabitLogEntity
+import com.example.data.local.DailyActivityEntity
+import com.example.data.local.DailySleepEntity
 import com.example.data.local.WeightEntryEntity
 import java.time.Instant
 import java.time.ZoneId
@@ -67,9 +73,13 @@ import java.time.format.DateTimeFormatter
 
 @Composable
 fun ProfileSettingsScreen(
-    initialTab: Int = 0, // 0 = Профиль, 1 = Здоровье, 2 = Настройки
+    initialTab: Int = 0, // 0 = Профиль, 1 = Данные, 2 = Настройки
     profile: UserProfile,
     weightEntries: List<WeightEntryEntity>,
+    badHabits: List<BadHabitEntity> = emptyList(),
+    badHabitLogs: List<BadHabitLogEntity> = emptyList(),
+    dailyActivities: List<DailyActivityEntity> = emptyList(),
+    dailySleeps: List<DailySleepEntity> = emptyList(),
     atmosphere: AtmosphereConfig,
     focusSettings: FocusSettings,
     notificationSettings: NotificationSettings,
@@ -85,6 +95,14 @@ fun ProfileSettingsScreen(
     onUpdateProfile: (UserProfile) -> Unit,
     onUpsertWeightEntry: (WeightEntryEntity) -> Unit,
     onDeleteWeightEntry: (WeightEntryEntity) -> Unit,
+    onUpsertBadHabit: (BadHabitEntity) -> Unit = {},
+    onDeleteBadHabit: (BadHabitEntity) -> Unit = {},
+    onSetBadHabitDayStatus: (Long, Long, Boolean, String) -> Unit = { _, _, _, _ -> },
+    onClearBadHabitDayLog: (Long, Long) -> Unit = { _, _ -> },
+    onUpsertDailyActivity: (DailyActivityEntity) -> Unit = {},
+    onDeleteDailyActivity: (DailyActivityEntity) -> Unit = {},
+    onUpsertDailySleep: (DailySleepEntity) -> Unit = {},
+    onDeleteDailySleep: (DailySleepEntity) -> Unit = {},
     onUpdateAtmosphere: (AtmosphereConfig) -> Unit,
     onUpdateFocusSettings: (FocusSettings) -> Unit,
     onUpdateNotifications: (NotificationSettings) -> Unit,
@@ -99,13 +117,14 @@ fun ProfileSettingsScreen(
 ) {
     val context = LocalContext.current
     val tokens = LocalMcTheme.current
+    val lang = LocalAppLanguage.current
     var activeTab by remember(initialTab) { mutableIntStateOf(initialTab) }
 
     var selectedSettingsCategory by remember { mutableStateOf(SettingsCategory.ALL) }
-    var expandedAppearance by remember { mutableStateOf(true) }
-    var expandedModes by remember { mutableStateOf(true) }
-    var expandedIntegrations by remember { mutableStateOf(true) }
-    var expandedSystem by remember { mutableStateOf(true) }
+    var expandedAppearance by remember { mutableStateOf(false) }
+    var expandedModes by remember { mutableStateOf(false) }
+    var expandedIntegrations by remember { mutableStateOf(false) }
+    var expandedSystem by remember { mutableStateOf(false) }
 
     var name by remember(profile.name) { mutableStateOf(profile.name) }
     var weight by remember(profile.weightKg) { mutableStateOf(profile.weightKg) }
@@ -162,23 +181,23 @@ fun ProfileSettingsScreen(
         item(key = "prof_header") {
             SectionHeader(
                 title = when (activeTab) {
-                    0 -> "Профиль"
-                    1 -> "Здоровье"
-                    else -> "Настройки"
+                    0 -> tr("Профиль", "Profile")
+                    1 -> tr("Данные", "Data")
+                    else -> tr("Настройки", "Settings")
                 },
                 subtitle = when (activeTab) {
-                    0 -> "Личные параметры и канал Telegram"
-                    1 -> "Вес, цель и динамика измерений"
-                    else -> "Категории: оформление, режимы, ИИ, Telegram и бэкап"
+                    0 -> tr("Личные параметры и канал Telegram", "Personal profile & Telegram channel")
+                    1 -> tr("ИМТ, вес, вредные привычки, активность и сон", "BMI, weight, bad habits, activity & sleep")
+                    else -> tr("Категории: оформление, режимы, ИИ, Telegram и бэкап", "Categories: appearance, modes, AI, Telegram & backup")
                 }
             )
         }
 
         item(key = "prof_tabs") {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                GlassChip(label = "Профиль", selected = activeTab == 0, onClick = { activeTab = 0 })
-                GlassChip(label = "Здоровье", selected = activeTab == 1, onClick = { activeTab = 1 })
-                GlassChip(label = "Настройки", selected = activeTab == 2, onClick = { activeTab = 2 })
+                GlassChip(label = tr("Профиль", "Profile"), selected = activeTab == 0, onClick = { activeTab = 0 })
+                GlassChip(label = tr("Данные", "Data"), selected = activeTab == 1, onClick = { activeTab = 1 })
+                GlassChip(label = tr("Настройки", "Settings"), selected = activeTab == 2, onClick = { activeTab = 2 })
             }
         }
 
@@ -188,11 +207,11 @@ fun ProfileSettingsScreen(
                 item(key = "prof_card") {
                     GlassCard(elevated = true, modifier = Modifier.fillMaxWidth()) {
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Text("Данные профиля", style = MaterialTheme.typography.titleMedium, color = tokens.textPrimary)
+                            Text(tr("Данные профиля", "Profile details"), style = MaterialTheme.typography.titleMedium, color = tokens.textPrimary)
                             OutlinedTextField(
                                 value = name,
                                 onValueChange = { name = it },
-                                label = { Text("Имя") },
+                                label = { Text(tr("Имя", "Name")) },
                                 singleLine = true,
                                 modifier = Modifier.fillMaxWidth()
                             )
@@ -200,14 +219,14 @@ fun ProfileSettingsScreen(
                                 OutlinedTextField(
                                     value = weight,
                                     onValueChange = { weight = it.filter { ch -> ch.isDigit() || ch == '.' || ch == ',' } },
-                                    label = { Text("Вес (кг)") },
+                                    label = { Text(tr("Вес (кг)", "Weight (kg)")) },
                                     singleLine = true,
                                     modifier = Modifier.weight(1f)
                                 )
                                 OutlinedTextField(
                                     value = height,
                                     onValueChange = { height = it.filter { ch -> ch.isDigit() } },
-                                    label = { Text("Рост (см)") },
+                                    label = { Text(tr("Рост (см)", "Height (cm)")) },
                                     singleLine = true,
                                     modifier = Modifier.weight(1f)
                                 )
@@ -216,14 +235,14 @@ fun ProfileSettingsScreen(
                                 OutlinedTextField(
                                     value = age,
                                     onValueChange = { age = it.filter { ch -> ch.isDigit() } },
-                                    label = { Text("Возраст") },
+                                    label = { Text(tr("Возраст", "Age")) },
                                     singleLine = true,
                                     modifier = Modifier.weight(1f)
                                 )
                                 OutlinedTextField(
                                     value = gender,
                                     onValueChange = { gender = it },
-                                    label = { Text("Пол") },
+                                    label = { Text(tr("Пол", "Gender")) },
                                     singleLine = true,
                                     modifier = Modifier.weight(1f)
                                 )
@@ -231,16 +250,16 @@ fun ProfileSettingsScreen(
                             OutlinedTextField(
                                 value = telegramChannel,
                                 onValueChange = { telegramChannel = it },
-                                label = { Text("Telegram-канал для идей (@username или ссылка)") },
+                                label = { Text(tr("Telegram-канал для идей (@username или ссылка)", "Telegram channel (@username or link)")) },
                                 singleLine = true,
                                 modifier = Modifier.fillMaxWidth()
                             )
                             GlassButton(
-                                text = "Сохранить профиль",
+                                text = tr("Сохранить профиль", "Save profile"),
                                 onClick = {
                                     onUpdateProfile(
                                         profile.copy(
-                                            name = name.trim().ifBlank { "Вова" },
+                                            name = name.trim(),
                                             weightKg = weight.trim(),
                                             heightCm = height.trim(),
                                             age = age.trim(),
@@ -248,7 +267,7 @@ fun ProfileSettingsScreen(
                                             telegramChannel = telegramChannel.trim()
                                         )
                                     )
-                                    onShowMessage("Профиль обновлён")
+                                    onShowMessage(tr(lang, "Профиль обновлён", "Profile updated"))
                                 },
                                 modifier = Modifier.fillMaxWidth()
                             )
@@ -257,8 +276,50 @@ fun ProfileSettingsScreen(
                 }
             }
 
-            // TAB 1: ЗДОРОВЬЕ
+            // TAB 1: ДАННЫЕ
             1 -> {
+                item(key = "data_bmi_card") {
+                    DataBmiCard(
+                        latestWeightKg = latestWeightKg,
+                        heightCmStr = profile.heightCm,
+                        onUpdateHeight = { newH ->
+                            height = newH
+                            onUpdateProfile(profile.copy(heightCm = newH))
+                        },
+                        onShowMessage = onShowMessage
+                    )
+                }
+
+                item(key = "data_bad_habits_card") {
+                    BadHabitsTrackerCard(
+                        badHabits = badHabits,
+                        badHabitLogs = badHabitLogs,
+                        onUpsertBadHabit = onUpsertBadHabit,
+                        onDeleteBadHabit = onDeleteBadHabit,
+                        onSetDayStatus = onSetBadHabitDayStatus,
+                        onClearDayLog = onClearBadHabitDayLog,
+                        onShowMessage = onShowMessage
+                    )
+                }
+
+                item(key = "data_activity_card") {
+                    DailyActivityCard(
+                        entries = dailyActivities,
+                        onUpsertActivity = onUpsertDailyActivity,
+                        onDeleteActivity = onDeleteDailyActivity,
+                        onShowMessage = onShowMessage
+                    )
+                }
+
+                item(key = "data_sleep_card") {
+                    DailySleepCard(
+                        entries = dailySleeps,
+                        onUpsertSleep = onUpsertDailySleep,
+                        onDeleteSleep = onDeleteDailySleep,
+                        onShowMessage = onShowMessage
+                    )
+                }
+
                 item(key = "health_weight_hero") {
                     GlassCard(elevated = true, modifier = Modifier.fillMaxWidth()) {
                         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -268,9 +329,9 @@ fun ProfileSettingsScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Column {
-                                    Text("Текущий вес", style = MaterialTheme.typography.labelLarge, color = tokens.textSecondary)
+                                    Text(tr("Текущий вес", "Current weight"), style = MaterialTheme.typography.labelLarge, color = tokens.textSecondary)
                                     Text(
-                                        text = if (latestWeightKg != null) "${"%.1f".format(latestWeightKg)} кг" else "Не задан",
+                                        text = if (latestWeightKg != null) "${"%.1f".format(latestWeightKg)} ${tr("кг", "kg")}" else tr("Не задан", "Not set"),
                                         style = MaterialTheme.typography.displayMedium.copy(
                                             fontFamily = MonoTabularFontFamily,
                                             fontWeight = FontWeight.Bold
@@ -287,9 +348,9 @@ fun ProfileSettingsScreen(
                                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
                                         horizontalAlignment = Alignment.CenterHorizontally
                                     ) {
-                                        Text("Цель", style = MaterialTheme.typography.labelSmall, color = tokens.accent)
+                                        Text(tr("Цель", "Goal"), style = MaterialTheme.typography.labelSmall, color = tokens.accent)
                                         Text(
-                                            text = if (targetWeightVal != null) "${"%.1f".format(targetWeightVal)} кг" else "—",
+                                            text = if (targetWeightVal != null) "${"%.1f".format(targetWeightVal)} ${tr("кг", "kg")}" else "—",
                                             style = MaterialTheme.typography.titleMedium.copy(
                                                 fontFamily = MonoTabularFontFamily,
                                                 fontWeight = FontWeight.Bold
@@ -301,10 +362,11 @@ fun ProfileSettingsScreen(
                             }
                             if (latestWeightKg != null && targetWeightVal != null) {
                                 val diff = latestWeightKg - targetWeightVal
+                                val unitKg = tr(lang, "кг", "kg")
                                 val diffText = when {
-                                    kotlin.math.abs(diff) < 0.1 -> "Целевой вес достигнут"
-                                    diff > 0 -> "До цели: -${"%.1f".format(diff)} кг"
-                                    else -> "До цели: +${"%.1f".format(-diff)} кг"
+                                    kotlin.math.abs(diff) < 0.1 -> tr("Целевой вес достигнут", "Target weight reached")
+                                    diff > 0 -> tr("До цели: -${"%.1f".format(diff)} $unitKg", "To goal: -${"%.1f".format(diff)} $unitKg")
+                                    else -> tr("До цели: +${"%.1f".format(-diff)} $unitKg", "To goal: +${"%.1f".format(-diff)} $unitKg")
                                 }
                                 Surface(
                                     shape = RoundedCornerShape(12.dp),
@@ -328,15 +390,15 @@ fun ProfileSettingsScreen(
                                 OutlinedTextField(
                                     value = targetWeight,
                                     onValueChange = { targetWeight = it.filter { ch -> ch.isDigit() || ch == '.' || ch == ',' } },
-                                    label = { Text("Целевой вес (кг)") },
+                                    label = { Text(tr("Целевой вес (кг)", "Target weight (kg)")) },
                                     singleLine = true,
                                     modifier = Modifier.weight(1f)
                                 )
                                 GlassButton(
-                                    text = "Задать",
+                                    text = tr("Задать", "Set"),
                                     onClick = {
                                         onUpdateProfile(profile.copy(targetWeightKg = targetWeight.trim()))
-                                        onShowMessage("Целевой вес обновлён")
+                                        onShowMessage(tr(lang, "Целевой вес обновлён", "Target weight updated"))
                                     }
                                 )
                             }
@@ -347,25 +409,25 @@ fun ProfileSettingsScreen(
                 item(key = "health_log_weight") {
                     GlassCard(modifier = Modifier.fillMaxWidth()) {
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Text("Записать измерение веса", style = MaterialTheme.typography.titleMedium, color = tokens.textPrimary)
+                            Text(tr("Записать измерение веса", "Log weight measurement"), style = MaterialTheme.typography.titleMedium, color = tokens.textPrimary)
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 OutlinedTextField(
                                     value = newWeightInput,
                                     onValueChange = { newWeightInput = it.filter { ch -> ch.isDigit() || ch == '.' || ch == ',' } },
-                                    label = { Text("Вес (кг)") },
+                                    label = { Text(tr("Вес (кг)", "Weight (kg)")) },
                                     singleLine = true,
                                     modifier = Modifier.weight(1f)
                                 )
                                 OutlinedTextField(
                                     value = newWeightNote,
                                     onValueChange = { newWeightNote = it },
-                                    label = { Text("Заметка") },
+                                    label = { Text(tr("Заметка", "Note")) },
                                     singleLine = true,
                                     modifier = Modifier.weight(1.2f)
                                 )
                             }
                             GlassButton(
-                                text = "Добавить измерение",
+                                text = tr("Добавить измерение", "Add entry"),
                                 icon = Icons.Rounded.Add,
                                 onClick = {
                                     val wVal = newWeightInput.replace(',', '.').toDoubleOrNull()
@@ -375,7 +437,7 @@ fun ProfileSettingsScreen(
                                         weight = "%.1f".format(wVal).replace(',', '.')
                                         newWeightInput = ""
                                         newWeightNote = ""
-                                        onShowMessage("Вес записан")
+                                        onShowMessage(tr(lang, "Вес записан", "Weight recorded"))
                                     }
                                 },
                                 modifier = Modifier.fillMaxWidth()
@@ -389,7 +451,7 @@ fun ProfileSettingsScreen(
                         val chronological = remember(weightEntries) { weightEntries.take(14).reversed() }
                         GlassCard(elevated = true, modifier = Modifier.fillMaxWidth()) {
                             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                Text("Динамика веса", style = MaterialTheme.typography.titleMedium, color = tokens.textPrimary)
+                                Text(tr("Динамика веса", "Weight trend"), style = MaterialTheme.typography.titleMedium, color = tokens.textPrimary)
                                 val minW = (chronological.minOf { it.weightKg } - 1.5)
                                 val maxW = (chronological.maxOf { it.weightKg } + 1.5)
                                 val range = (maxW - minW).coerceAtLeast(1.0)
@@ -426,15 +488,18 @@ fun ProfileSettingsScreen(
                 }
 
                 item(key = "health_history_title") {
-                    Text("История измерений (${weightEntries.size})", style = MaterialTheme.typography.titleMedium, color = tokens.textPrimary)
+                    Text(tr("История измерений (${weightEntries.size})", "Weight log (${weightEntries.size})"), style = MaterialTheme.typography.titleMedium, color = tokens.textPrimary)
                 }
 
                 if (weightEntries.isEmpty()) {
                     item(key = "health_empty") {
                         EmptyStateCard(
                             icon = Icons.Rounded.MonitorWeight,
-                            title = "Записей веса пока нет",
-                            description = "Регулярно добавляйте текущий вес выше, чтобы отслеживать динамику к цели."
+                            title = tr("Записей веса пока нет", "No weight entries yet"),
+                            description = tr(
+                                "Добавьте текущий вес выше, чтобы рассчитывать ИМТ и видеть динамику.",
+                                "Add your current weight above to calculate BMI and track trends."
+                            )
                         )
                     }
                 } else {
@@ -453,7 +518,7 @@ fun ProfileSettingsScreen(
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = "${"%.1f".format(entry.weightKg)} кг",
+                                        text = "${"%.1f".format(entry.weightKg)} ${tr("кг", "kg")}",
                                         style = MaterialTheme.typography.titleMedium.copy(fontFamily = MonoTabularFontFamily, fontWeight = FontWeight.Bold),
                                         color = tokens.textPrimary
                                     )
@@ -464,7 +529,7 @@ fun ProfileSettingsScreen(
                                     )
                                 }
                                 IconButton(onClick = { onDeleteWeightEntry(entry) }, modifier = Modifier.size(48.dp)) {
-                                    Icon(Icons.Rounded.DeleteOutline, contentDescription = "Удалить", tint = tokens.textMuted)
+                                    Icon(Icons.Rounded.DeleteOutline, contentDescription = tr("Удалить", "Delete"), tint = tokens.textMuted)
                                 }
                             }
                         }

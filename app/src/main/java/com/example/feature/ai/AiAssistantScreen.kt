@@ -65,9 +65,11 @@ import com.example.core.ai.AiContextSnapshot
 import com.example.core.ai.AiGenerationState
 import com.example.core.designsystem.GlassCard
 import com.example.core.designsystem.GlassChip
+import com.example.core.designsystem.LocalAppLanguage
 import com.example.core.designsystem.LocalMcTheme
 import com.example.core.designsystem.MonoTabularFontFamily
 import com.example.core.designsystem.SectionHeader
+import com.example.core.designsystem.tr
 import com.example.core.model.AiProviderMode
 import java.time.Instant
 import java.time.ZoneId
@@ -93,6 +95,7 @@ fun AiAssistantScreen(
     modifier: Modifier = Modifier
 ) {
     val tokens = LocalMcTheme.current
+    val lang = LocalAppLanguage.current
     @Suppress("DEPRECATION")
     val clipboard = LocalClipboardManager.current
     val listState = rememberLazyListState()
@@ -101,13 +104,22 @@ fun AiAssistantScreen(
     var showContextPreview by remember { mutableStateOf(false) }
     var showSettingsDialog by remember { mutableStateOf(false) }
 
-    val quickPrompts = remember {
-        listOf(
-            "Разбери мои текущие цели и что делать сегодня",
-            "Проанализируй мои финансы и расходы за месяц",
-            "Какие напоминания и проекты сейчас горят?",
-            "Как улучшить фокус и дойти до цели быстрее?"
-        )
+    val quickPrompts = remember(lang) {
+        if (lang == "en") {
+            listOf(
+                "Review my current goals and what to do today",
+                "Analyze my finances and expenses for this month",
+                "Which reminders and projects are urgent right now?",
+                "How can I improve my focus and reach my target faster?"
+            )
+        } else {
+            listOf(
+                "Разбери мои текущие цели и что делать сегодня",
+                "Проанализируй мои финансы и расходы за месяц",
+                "Какие напоминания и проекты сейчас горят?",
+                "Как улучшить фокус и дойти до цели быстрее?"
+            )
+        }
     }
 
     LaunchedEffect(messages.size, generationState) {
@@ -142,8 +154,8 @@ fun AiAssistantScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 SectionHeader(
-                    title = "ИИ-помощник",
-                    subtitle = "Знает ваши цели, финансы, фокус и задачи",
+                    title = tr("ИИ-помощник", "AI Assistant"),
+                    subtitle = tr("Знает ваши цели, финансы, фокус и задачи", "Knows your goals, finances, focus, and tasks"),
                     modifier = Modifier.weight(1f)
                 )
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -155,7 +167,7 @@ fun AiAssistantScreen(
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.DeleteSweep,
-                            contentDescription = "Очистить чат",
+                            contentDescription = tr("Очистить чат", "Clear chat"),
                             tint = tokens.textSecondary
                         )
                     }
@@ -167,7 +179,7 @@ fun AiAssistantScreen(
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Tune,
-                            contentDescription = "Настройки ИИ",
+                            contentDescription = tr("Настройки ИИ", "AI Settings"),
                             tint = tokens.accent
                         )
                     }
@@ -181,7 +193,7 @@ fun AiAssistantScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 GlassChip(
-                    label = if (geminiApiKey.isBlank()) "Gemini (нужен ключ)" else "Gemini",
+                    label = if (geminiApiKey.isBlank()) tr("Gemini (нужен ключ)", "Gemini (key needed)") else "Gemini",
                     selected = provider == AiProviderMode.GEMINI,
                     onClick = {
                         onSelectProvider(AiProviderMode.GEMINI)
@@ -190,7 +202,7 @@ fun AiAssistantScreen(
                     modifier = Modifier.testTag("ai_provider_gemini")
                 )
                 GlassChip(
-                    label = if (openAiApiKey.isBlank()) "ChatGPT (нужен ключ)" else "ChatGPT",
+                    label = if (openAiApiKey.isBlank()) tr("ChatGPT (нужен ключ)", "ChatGPT (key needed)") else "ChatGPT",
                     selected = provider == AiProviderMode.CHATGPT,
                     onClick = {
                         onSelectProvider(AiProviderMode.CHATGPT)
@@ -213,7 +225,7 @@ fun AiAssistantScreen(
                         horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         Text(
-                            text = "Контекст",
+                            text = tr("Контекст", "Context"),
                             style = MaterialTheme.typography.labelMedium,
                             color = tokens.accent
                         )
@@ -370,7 +382,7 @@ fun AiAssistantScreen(
                 OutlinedTextField(
                     value = inputText,
                     onValueChange = { inputText = it },
-                    placeholder = { Text("Спросить про цели, финансы, план...") },
+                    placeholder = { Text(tr("Спросить про цели, финансы, план...", "Ask about goals, finances, plan...")) },
                     maxLines = 4,
                     shape = RoundedCornerShape(20.dp),
                     modifier = Modifier
@@ -396,7 +408,7 @@ fun AiAssistantScreen(
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Rounded.Send,
-                            contentDescription = "Отправить запрос",
+                            contentDescription = tr("Отправить запрос", "Send prompt"),
                             tint = if (inputText.isNotBlank() && !isStreaming) Color(0xFF0A0B10) else tokens.textMuted,
                             modifier = Modifier.size(20.dp)
                         )
@@ -408,15 +420,17 @@ fun AiAssistantScreen(
 
     if (showSettingsDialog) {
         var geminiKeyDraft by remember(geminiApiKey) { mutableStateOf(geminiApiKey) }
-        var geminiModelDraft by remember(geminiModel) { mutableStateOf(geminiModel) }
+        var geminiModelDraft by remember(geminiModel) {
+            mutableStateOf(if (geminiModel == "gemini-3.5-flash-lite") "gemini-2.5-flash" else geminiModel)
+        }
         var openAiKeyDraft by remember(openAiApiKey) { mutableStateOf(openAiApiKey) }
         var openAiModelDraft by remember(openAiModel) { mutableStateOf(openAiModel) }
-        val geminiModels = listOf("gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-3.5-flash-lite")
+        val geminiModels = listOf("gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash")
         val openAiModels = listOf("gpt-4o-mini", "gpt-4o", "o4-mini")
 
         AlertDialog(
             onDismissRequest = { showSettingsDialog = false },
-            title = { Text("Подключение ИИ") },
+            title = { Text(tr("Подключение ИИ", "AI Connection")) },
             text = {
                 Column(
                     modifier = Modifier
@@ -425,7 +439,10 @@ fun AiAssistantScreen(
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Text(
-                        text = "Укажите API-ключ для Gemini (Google AI Studio) или ChatGPT (OpenAI). Пока оба ключа пусты, раздел ИИ скрыт.",
+                        text = tr(
+                            "Укажите API-ключ для Gemini (Google AI Studio) или ChatGPT (OpenAI). Пока оба ключа пусты, раздел ИИ скрыт.",
+                            "Provide an API key for Gemini (Google AI Studio) or ChatGPT (OpenAI). When both keys are empty, AI Assistant is hidden."
+                        ),
                         style = MaterialTheme.typography.bodySmall,
                         color = tokens.textSecondary
                     )
@@ -451,7 +468,7 @@ fun AiAssistantScreen(
                             .fillMaxWidth()
                             .testTag("ai_dialog_gemini_key_input")
                     )
-                    Text("Модель Gemini", style = MaterialTheme.typography.labelLarge, color = tokens.textSecondary)
+                    Text(tr("Модель Gemini", "Gemini Model"), style = MaterialTheme.typography.labelLarge, color = tokens.textSecondary)
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         items(geminiModels) { m ->
                             GlassChip(
@@ -471,7 +488,7 @@ fun AiAssistantScreen(
                             .fillMaxWidth()
                             .testTag("ai_dialog_openai_key_input")
                     )
-                    Text("Модель ChatGPT", style = MaterialTheme.typography.labelLarge, color = tokens.textSecondary)
+                    Text(tr("Модель ChatGPT", "ChatGPT Model"), style = MaterialTheme.typography.labelLarge, color = tokens.textSecondary)
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         items(openAiModels) { m ->
                             GlassChip(
@@ -489,12 +506,12 @@ fun AiAssistantScreen(
                         onSaveGeminiConfig(geminiKeyDraft.trim(), geminiModelDraft.trim())
                         onSaveOpenAiConfig(openAiKeyDraft.trim(), openAiModelDraft.trim())
                         showSettingsDialog = false
-                        onShowMessage("Настройки ИИ сохранены")
+                        onShowMessage(tr(lang, "Настройки ИИ сохранены", "AI settings saved"))
                     }
-                ) { Text("Сохранить") }
+                ) { Text(tr("Сохранить", "Save")) }
             },
             dismissButton = {
-                TextButton(onClick = { showSettingsDialog = false }) { Text("Закрыть") }
+                TextButton(onClick = { showSettingsDialog = false }) { Text(tr("Закрыть", "Close")) }
             }
         )
     }

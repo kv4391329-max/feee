@@ -2,6 +2,7 @@ package com.example
 
 import android.content.Context
 import android.net.Uri
+import android.provider.OpenableColumns
 import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
@@ -21,9 +22,13 @@ import com.example.core.model.NotificationSettings
 import com.example.core.model.UserProfile
 import com.example.data.local.AssetItemEntity
 import com.example.data.local.AudioTrackEntity
+import com.example.data.local.BadHabitEntity
+import com.example.data.local.BadHabitLogEntity
 import com.example.data.local.BookEntity
 import com.example.data.local.ChallengeDayEntity
 import com.example.data.local.ChallengeEntity
+import com.example.data.local.DailyActivityEntity
+import com.example.data.local.DailySleepEntity
 import com.example.data.local.FinanceTransactionEntity
 import com.example.data.local.FocusSessionEntity
 import com.example.data.local.HabitEntity
@@ -141,6 +146,15 @@ class MainViewModel(
     val weightEntries: StateFlow<List<WeightEntryEntity>> = repo.weightEntries
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
+    val badHabits: StateFlow<List<BadHabitEntity>> = repo.badHabits
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+    val badHabitLogs: StateFlow<List<BadHabitLogEntity>> = repo.badHabitLogs
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+    val dailyActivities: StateFlow<List<DailyActivityEntity>> = repo.dailyActivities
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+    val dailySleeps: StateFlow<List<DailySleepEntity>> = repo.dailySleeps
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
     val knowledgeNotes: StateFlow<List<KnowledgeNoteEntity>> = repo.knowledgeNotes
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
@@ -244,7 +258,10 @@ class MainViewModel(
             knowledgeNotes = knowledgeNotes.value,
             books = books.value,
             wishlist = wishlist.value,
-            whatIfScenarios = whatIfScenarios.value
+            whatIfScenarios = whatIfScenarios.value,
+            badHabits = badHabits.value,
+            dailyActivities = dailyActivities.value,
+            dailySleeps = dailySleeps.value
         )
     }
 
@@ -517,12 +534,36 @@ class MainViewModel(
         repo.upsertWhatIfBranch(branch.copy(isEnabled = !branch.isEnabled))
     }
 
-    // Health (Weight tracking)
+    // Data (Weight, Bad Habits, Physical Activity, Sleep)
     fun upsertWeightEntry(entry: WeightEntryEntity) = viewModelScope.launch {
         repo.upsertWeightEntry(entry)
     }
     fun deleteWeightEntry(entry: WeightEntryEntity) = viewModelScope.launch {
         repo.deleteWeightEntry(entry)
+    }
+    fun upsertBadHabit(habit: BadHabitEntity) = viewModelScope.launch {
+        repo.upsertBadHabit(habit)
+    }
+    fun deleteBadHabit(habit: BadHabitEntity) = viewModelScope.launch {
+        repo.deleteBadHabit(habit)
+    }
+    fun setBadHabitDayStatus(habitId: Long, epochDay: Long, relapsed: Boolean, note: String = "") = viewModelScope.launch {
+        repo.setBadHabitDayStatus(habitId, epochDay, relapsed, note)
+    }
+    fun clearBadHabitDayLog(habitId: Long, epochDay: Long) = viewModelScope.launch {
+        repo.clearBadHabitDayLog(habitId, epochDay)
+    }
+    fun upsertDailyActivity(entry: DailyActivityEntity) = viewModelScope.launch {
+        repo.upsertDailyActivity(entry)
+    }
+    fun deleteDailyActivity(entry: DailyActivityEntity) = viewModelScope.launch {
+        repo.deleteDailyActivity(entry)
+    }
+    fun upsertDailySleep(entry: DailySleepEntity) = viewModelScope.launch {
+        repo.upsertDailySleep(entry)
+    }
+    fun deleteDailySleep(entry: DailySleepEntity) = viewModelScope.launch {
+        repo.deleteDailySleep(entry)
     }
 
     // Knowledge Base
@@ -756,16 +797,21 @@ class MainViewModel(
                 return@launch
             }
 
-            val guessedExt = track.uri.substringBefore('?').substringAfterLast('.', "").lowercase()
-                .takeIf { it in setOf("mp3", "m4a", "aac", "ogg", "opus", "flac", "wav") }
+            val supportedExts = setOf("mp3", "m4a", "aac", "ogg", "opus", "flac", "wav")
+            val displayName = runCatching {
+                appContext.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                    if (c.moveToFirst()) c.getString(0) else null
+                }
+            }.getOrNull()
+            val ext = displayName?.substringAfterLast('.', "")?.lowercase()?.takeIf { it in supportedExts }
+                ?: track.uri.substringBefore('?').substringAfterLast('.', "").lowercase().takeIf { it in supportedExts }
                 ?: runCatching {
                     appContext.contentResolver.getType(uri)?.let { mime ->
                         android.webkit.MimeTypeMap.getSingleton().getExtensionFromMimeType(mime)?.lowercase()
                     }
-                }.getOrNull()?.takeIf { it in setOf("mp3", "m4a", "aac", "ogg", "opus", "flac", "wav") }
+                }.getOrNull()?.takeIf { it in supportedExts }
                 ?: "mp3"
-            val ext = guessedExt
-            val maxBytes = 49L * 1024L * 1024L
+            val maxBytes = 48_000_000L
 
             val result = withContext(Dispatchers.IO) {
                 val tempFile = File(appContext.cacheDir, "tg_audio_${System.currentTimeMillis()}.$ext")
@@ -788,7 +834,7 @@ class MainViewModel(
                                 total += read
                                 if (total > maxBytes) {
                                     return@withContext Result.failure(
-                                        IllegalStateException("Трек больше 49 МБ (ограничение Telegram Bot API)")
+                                        IllegalStateException("Трек больше 48 МБ (ограничение Telegram Bot API)")
                                     )
                                 }
                                 dst.write(buf, 0, read)
@@ -796,11 +842,14 @@ class MainViewModel(
                         }
                     }
 
+                    val cleanArtist = track.artist.trim()
+                        .takeUnless { it.isEmpty() || it == "<unknown>" || it.equals("unknown", ignoreCase = true) }
+                        .orEmpty()
                     val finalCaption = caption.trim().ifBlank {
                         buildString {
                             append(track.title)
-                            if (track.artist.isNotBlank() && track.artist != "<unknown>") {
-                                append(" — ").append(track.artist)
+                            if (cleanArtist.isNotEmpty()) {
+                                append(" — ").append(cleanArtist)
                             }
                         }
                     }
@@ -809,7 +858,7 @@ class MainViewModel(
                         chatId = chatId,
                         audioFile = tempFile,
                         title = track.title,
-                        performer = track.artist,
+                        performer = cleanArtist,
                         caption = finalCaption
                     )
                 } catch (e: Exception) {

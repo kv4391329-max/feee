@@ -67,6 +67,7 @@ import coil.compose.AsyncImage
 import com.example.core.designsystem.GlassChip
 import com.example.core.designsystem.LocalMcTheme
 import com.example.core.designsystem.MonoTabularFontFamily
+import com.example.core.designsystem.tr
 import com.example.data.local.LocalMediaStorage
 import java.time.Instant
 import java.time.LocalDate
@@ -193,9 +194,9 @@ fun MindTelegramDialog(
                             )
                             Text(
                                 text = if (botConfigured) {
-                                    "Пост отправится в канал и сохранится в My Timeline"
+                                    tr("Пост отправится в канал и сохранится в Хронологию", "Post will be sent to channel & saved to My Timeline")
                                 } else {
-                                    "Запись сохранится локально. Для автопоста укажите Token бота."
+                                    tr("Запись сохранится локально. Для автопоста укажите Token бота.", "Entry will be saved locally. Add bot token for channel auto-post.")
                                 },
                                 style = MaterialTheme.typography.labelSmall,
                                 color = tokens.textSecondary

@@ -42,9 +42,11 @@ import com.example.core.designsystem.EmptyStateCard
 import com.example.core.designsystem.GlassButton
 import com.example.core.designsystem.GlassCard
 import com.example.core.designsystem.GlassChip
+import com.example.core.designsystem.LocalAppLanguage
 import com.example.core.designsystem.LocalMcTheme
 import com.example.core.designsystem.McIcons
 import com.example.core.designsystem.SectionHeader
+import com.example.core.designsystem.tr
 import com.example.core.model.WishlistType
 import com.example.data.local.BookEntity
 import com.example.data.local.WishlistItemEntity
@@ -62,6 +64,7 @@ fun LibraryWishlistScreen(
     modifier: Modifier = Modifier
 ) {
     val tokens = LocalMcTheme.current
+    val lang = LocalAppLanguage.current
     var activeTab by remember { mutableIntStateOf(0) } // 0 = Library, 1 = Wishlist
     var selectedWishlistFilter by remember { mutableStateOf<WishlistType?>(null) }
     var showAddBookDialog by remember { mutableStateOf(false) }
@@ -112,7 +115,7 @@ fun LibraryWishlistScreen(
     }
 
     val wishCardContent: @Composable (WishlistItemEntity, Modifier) -> Unit = { item, cardModifier ->
-        val typeLabel = WishlistType.entries.find { it.name == item.type }?.label ?: item.type
+        val typeLabel = WishlistType.entries.find { it.name == item.type }?.displayLabel(lang) ?: item.type
         GlassCard(
             onClick = {
                 editingWish = item
@@ -184,11 +187,11 @@ fun LibraryWishlistScreen(
         ) {
             item(key = "lib_header") {
                 SectionHeader(
-                    title = "Library & Wishlist",
-                    subtitle = "Прочитанные книги, цели, места и желания",
+                    title = tr("Библиотека и желания", "Library & Wishlist"),
+                    subtitle = tr("Прочитанные книги, цели, места и желания", "Books, goals, places & wishes"),
                     trailing = {
                         GlassButton(
-                            text = if (activeTab == 0) "Книга" else "Желание",
+                            text = if (activeTab == 0) tr("Книга", "Book") else tr("Желание", "Wish"),
                             icon = Icons.Rounded.Add,
                             onClick = {
                                 if (activeTab == 0) {
@@ -206,12 +209,12 @@ fun LibraryWishlistScreen(
             item(key = "lib_tabs") {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     GlassChip(
-                        label = "Книги (${books.size})",
+                        label = tr("Книги (${books.size})", "Books (${books.size})"),
                         selected = activeTab == 0,
                         onClick = { activeTab = 0 }
                     )
                     GlassChip(
-                        label = "Wishlist (${wishlist.size})",
+                        label = tr("Желания (${wishlist.size})", "Wishlist (${wishlist.size})"),
                         selected = activeTab == 1,
                         onClick = { activeTab = 1 }
                     )
@@ -255,14 +258,14 @@ fun LibraryWishlistScreen(
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     item(key = "wish_all") {
                         GlassChip(
-                            label = "Все",
+                            label = tr("Все", "All"),
                             selected = selectedWishlistFilter == null,
                             onClick = { selectedWishlistFilter = null }
                         )
                     }
                     items(WishlistType.entries, key = { it.name }) { type ->
                         GlassChip(
-                            label = type.label,
+                            label = type.displayLabel(lang),
                             selected = selectedWishlistFilter == type,
                             onClick = { selectedWishlistFilter = type }
                         )
@@ -383,7 +386,7 @@ fun LibraryWishlistScreen(
                     OutlinedTextField(value = wTitle, onValueChange = { wTitle = it }, label = { Text("Название") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         items(WishlistType.entries) { t ->
-                            GlassChip(label = t.label, selected = wType == t, onClick = { wType = t })
+                            GlassChip(label = t.displayLabel(lang), selected = wType == t, onClick = { wType = t })
                         }
                     }
                     OutlinedTextField(value = wNotes, onValueChange = { wNotes = it }, label = { Text("Заметка") }, minLines = 2, modifier = Modifier.fillMaxWidth())

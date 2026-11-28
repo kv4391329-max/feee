@@ -2,9 +2,12 @@ package com.example.core.ai
 
 import com.example.core.model.FocusSettings
 import com.example.core.model.UserProfile
+import com.example.data.local.BadHabitEntity
 import com.example.data.local.BookEntity
 import com.example.data.local.ChallengeDayEntity
 import com.example.data.local.ChallengeEntity
+import com.example.data.local.DailyActivityEntity
+import com.example.data.local.DailySleepEntity
 import com.example.data.local.FinanceTransactionEntity
 import com.example.data.local.IdeaEntity
 import com.example.data.local.KnowledgeNoteEntity
@@ -48,7 +51,10 @@ object AiContextBuilder {
         knowledgeNotes: List<KnowledgeNoteEntity>,
         books: List<BookEntity>,
         wishlist: List<WishlistItemEntity>,
-        whatIfScenarios: List<WhatIfScenarioEntity>
+        whatIfScenarios: List<WhatIfScenarioEntity>,
+        badHabits: List<BadHabitEntity> = emptyList(),
+        dailyActivities: List<DailyActivityEntity> = emptyList(),
+        dailySleeps: List<DailySleepEntity> = emptyList()
     ): AiContextSnapshot {
         val today = LocalDate.now()
         val todayEpoch = today.toEpochDay()
@@ -80,7 +86,12 @@ object AiContextBuilder {
 
         val sb = StringBuilder()
         sb.appendLine("Дата: $today")
-        sb.appendLine("Пользователь: ${profile.name.ifBlank { "Вова" }}, возраст: ${profile.age.ifBlank { "—" }}, рост: ${profile.heightCm.ifBlank { "—" }} см, вес: ${latestWeight?.let { "%.1f кг".format(it) } ?: "—"}, цель по весу: ${profile.targetWeightKg.ifBlank { "—" }} кг.")
+        sb.appendLine("Пользователь: ${profile.name.ifBlank { "Пользователь" }}, возраст: ${profile.age.ifBlank { "—" }}, рост: ${profile.heightCm.ifBlank { "—" }} см, вес: ${latestWeight?.let { "%.1f кг".format(it) } ?: "—"}, цель по весу: ${profile.targetWeightKg.ifBlank { "—" }} кг.")
+        val latestAct = dailyActivities.firstOrNull()
+        val latestSleep = dailySleeps.firstOrNull()
+        if (latestAct != null || latestSleep != null || badHabits.isNotEmpty()) {
+            sb.appendLine("ДАННЫЕ: активность(${dailyActivities.size}): ${latestAct?.let { "${it.activityType.ifBlank { "Тренировка" }} ${it.durationMinutes} мин, ${it.steps} шаг." } ?: "—"}; сон(${dailySleeps.size}): ${latestSleep?.let { "${"%.1f".format(it.sleepHours)} ч (${it.qualityRating}/5)" } ?: "—"}; отказ от привычек: ${badHabits.size}.")
+        }
         sb.appendLine()
         sb.appendLine("ФОКУС:")
         sb.appendLine("- Сегодня: $focusMinToday / ${focusSettings.dailyGoalMinutes} мин, серия: ${focusStats.currentStreakDays} дн., за неделю: ${focusStats.weekSeconds / 60L} мин, всего сессий: ${focusStats.totalSessions}.")

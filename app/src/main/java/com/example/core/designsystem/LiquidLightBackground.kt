@@ -74,6 +74,7 @@ uniform float uAudioLevel;
 uniform float uAudioBass;
 uniform float uAudioBeat;
 uniform float2 uGyro;
+uniform float2 uMusicCenter;
 uniform float4 uBaseColor;
 uniform float4 uColor1;
 uniform float4 uColor2;
@@ -183,7 +184,7 @@ half4 main(float2 fragCoord) {
     }
 
     // 2. Music mode: smooth chaotic organic light radiating gently from center (no beat strobe flashes)
-    float2 musicCenter = float2(0.5, 0.43) + uGyro * 0.035;
+    float2 musicCenter = uMusicCenter + uGyro * 0.035;
     float2 centeredDelta = (uv - musicCenter) * float2(aspect, 1.0);
     float dc = length(centeredDelta);
     float angle = atan(uv.y - musicCenter.y, (uv.x - musicCenter.x) * aspect);
@@ -247,6 +248,7 @@ fun LiquidLightBackground(
     focusGradientBrightness: Float = 0.15f,
     focusFlashBoostPercent: Int = 50,
     isMusicMode: Boolean = false,
+    musicGlowCenter: Offset = Offset(0.5f, 0.43f),
     isGraphScreen: Boolean = false,
     isPlayingMusic: Boolean = false,
     musicVolume: Float = 1f,
@@ -506,7 +508,7 @@ fun LiquidLightBackground(
     val normalOrMusicIntensity = if (isMusicMode) {
         if (atmosphere.musicGradientEnabled) atmosphere.musicGradientIntensity.coerceIn(0.05f, 1.0f) else 0f
     } else {
-        atmosphere.fluidIntensity.coerceIn(0.05f, 1.0f)
+        atmosphere.fluidIntensity.coerceIn(0.05f, 1.0f) * 0.5f
     }
 
     // Focus gradient & flash settings scaled to 50% so 15% setting renders at half the previous brightness
@@ -549,6 +551,7 @@ fun LiquidLightBackground(
                 audioBeatState = audioBeatState,
                 gyroXState = gyroXState,
                 gyroYState = gyroYState,
+                musicGlowCenter = musicGlowCenter,
                 baseBgState = animatedBaseBg,
                 c1State = animatedC1,
                 c2State = animatedC2,
@@ -576,6 +579,7 @@ fun LiquidLightBackground(
                 audioBeatState = audioBeatState,
                 gyroXState = gyroXState,
                 gyroYState = gyroYState,
+                musicGlowCenter = musicGlowCenter,
                 baseBgState = animatedBaseBg,
                 c1State = animatedC1,
                 c2State = animatedC2,
@@ -610,6 +614,7 @@ private fun AmbientShaderLayer(
     audioBeatState: State<Float>,
     gyroXState: State<Float>,
     gyroYState: State<Float>,
+    musicGlowCenter: Offset,
     baseBgState: State<Color>,
     c1State: State<Color>,
     c2State: State<Color>,
@@ -644,6 +649,7 @@ private fun AmbientShaderLayer(
         shader.setFloatUniform("uAudioBass", audioBassState.value)
         shader.setFloatUniform("uAudioBeat", audioBeatState.value)
         shader.setFloatUniform("uGyro", gyroXState.value, gyroYState.value)
+        shader.setFloatUniform("uMusicCenter", musicGlowCenter.x.coerceIn(0.05f, 0.95f), musicGlowCenter.y.coerceIn(0.05f, 0.95f))
         shader.setFloatUniform("uBaseColor", baseBg.red, baseBg.green, baseBg.blue, 1f)
         shader.setFloatUniform("uColor1", c1.red, c1.green, c1.blue, 1f)
         shader.setFloatUniform("uColor2", c2.red, c2.green, c2.blue, 1f)
@@ -696,6 +702,7 @@ private fun AmbientCanvasLayer(
     audioBeatState: State<Float>,
     gyroXState: State<Float>,
     gyroYState: State<Float>,
+    musicGlowCenter: Offset,
     baseBgState: State<Color>,
     c1State: State<Color>,
     c2State: State<Color>,
@@ -731,7 +738,10 @@ private fun AmbientCanvasLayer(
             val vc1 = vividBoostColor(c1)
             val vc2 = vividBoostColor(c2)
             val vc3 = vividBoostColor(c3)
-            val baseCenter = Offset(w * (0.50f + gyroX * 0.03f), h * (0.43f + gyroY * 0.03f))
+            val baseCenter = Offset(
+                w * (musicGlowCenter.x.coerceIn(0.05f, 0.95f) + gyroX * 0.03f),
+                h * (musicGlowCenter.y.coerceIn(0.05f, 0.95f) + gyroY * 0.03f)
+            )
             val react = musicReactivity * musicPlayingFactor
             val vuScale = (audioLevel * 0.26f + audioBass * 0.20f) * react
 

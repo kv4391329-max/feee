@@ -61,8 +61,10 @@ import com.example.BuildConfig
 import com.example.core.designsystem.GlassButton
 import com.example.core.designsystem.GlassCard
 import com.example.core.designsystem.GlassChip
+import com.example.core.designsystem.LocalAppLanguage
 import com.example.core.designsystem.LocalMcTheme
 import com.example.core.designsystem.ModernSlider
+import com.example.core.designsystem.tr
 import com.example.core.model.AiProviderMode
 import com.example.core.model.AtmosphereConfig
 import com.example.core.model.AtmospherePresets
@@ -70,12 +72,14 @@ import com.example.core.model.FocusSettings
 import com.example.core.model.NotificationSettings
 import org.json.JSONObject
 
-enum class SettingsCategory(val id: String, val label: String) {
-    ALL("all", "Все"),
-    APPEARANCE("appearance", "Оформление"),
-    MODES("modes", "Focus и Музыка"),
-    INTEGRATIONS("integrations", "ИИ и Telegram"),
-    SYSTEM("system", "Бэкап и система")
+enum class SettingsCategory(val id: String, val labelRu: String, val labelEn: String) {
+    ALL("all", "Все", "All"),
+    APPEARANCE("appearance", "Оформление", "Appearance"),
+    MODES("modes", "Фокус и Музыка", "Focus & Music"),
+    INTEGRATIONS("integrations", "ИИ и Telegram", "AI & Telegram"),
+    SYSTEM("system", "Бэкап и система", "Backup & System");
+
+    fun displayLabel(lang: String): String = tr(lang, labelRu, labelEn)
 }
 
 fun LazyListScope.settingsCategorizedItems(
@@ -116,11 +120,12 @@ fun LazyListScope.settingsCategorizedItems(
     onLaunchImport: () -> Unit,
     onShowMessage: (String) -> Unit
 ) {
+    val lang = atmosphere.appLanguage
     item(key = "settings_category_filter_row") {
         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             items(SettingsCategory.entries, key = { it.id }) { cat ->
                 GlassChip(
-                    label = cat.label,
+                    label = cat.displayLabel(lang),
                     selected = selectedCategory == cat,
                     onClick = { onSelectCategory(cat) },
                     modifier = Modifier.testTag("settings_cat_${cat.id}")
@@ -139,8 +144,8 @@ fun LazyListScope.settingsCategorizedItems(
         item(key = "cat_header_appearance") {
             SettingsCategoryHeader(
                 icon = Icons.Rounded.Palette,
-                title = "Оформление и интерфейс",
-                subtitle = "${atmosphere.preset.name} · Живой фон",
+                title = tr(lang, "Оформление и интерфейс", "Appearance & Interface"),
+                subtitle = "${atmosphere.preset.name} · ${tr(lang, "Живой фон", "Live canvas")}",
                 expanded = !showAll || expandedAppearance,
                 showChevron = showAll,
                 onClick = { if (showAll) onToggleAppearance() },
@@ -172,8 +177,12 @@ fun LazyListScope.settingsCategorizedItems(
         item(key = "cat_header_modes") {
             SettingsCategoryHeader(
                 icon = Icons.Rounded.Tune,
-                title = "Режимы: Музыка, Focus и Граф",
-                subtitle = "Цель ${focusSettings.dailyGoalMinutes} мин · мягкое свечение",
+                title = tr(lang, "Режимы: Музыка, Фокус и Граф", "Modes: Music, Focus & Graph"),
+                subtitle = tr(
+                    lang,
+                    "Цель ${focusSettings.dailyGoalMinutes} мин · мягкое свечение",
+                    "Goal ${focusSettings.dailyGoalMinutes} min · soft glow"
+                ),
                 expanded = !showAll || expandedModes,
                 showChevron = showAll,
                 onClick = { if (showAll) onToggleModes() },
@@ -208,8 +217,8 @@ fun LazyListScope.settingsCategorizedItems(
         item(key = "cat_header_integrations") {
             SettingsCategoryHeader(
                 icon = Icons.Rounded.AutoAwesome,
-                title = "Интеграции: ИИ и Telegram",
-                subtitle = "${if (aiUnlocked) "ИИ включён" else "ИИ скрыт"} · ${if (tgConnected) "Telegram подключён" else "Бот не настроен"}",
+                title = tr(lang, "Интеграции: ИИ и Telegram", "Integrations: AI & Telegram"),
+                subtitle = "${if (aiUnlocked) tr(lang, "ИИ включён", "AI enabled") else tr(lang, "ИИ скрыт", "AI hidden")} · ${if (tgConnected) tr(lang, "Telegram подключён", "Telegram connected") else tr(lang, "Бот не настроен", "Bot not configured")}",
                 expanded = !showAll || expandedIntegrations,
                 showChevron = showAll,
                 onClick = { if (showAll) onToggleIntegrations() },
@@ -246,7 +255,7 @@ fun LazyListScope.settingsCategorizedItems(
         item(key = "cat_header_system") {
             SettingsCategoryHeader(
                 icon = Icons.Rounded.SettingsApplications,
-                title = "Уведомления, бэкап и система",
+                title = tr(lang, "Уведомления, бэкап и система", "Notifications, Backup & System"),
                 subtitle = "v${BuildConfig.VERSION_NAME} (#${BuildConfig.VERSION_CODE})",
                 expanded = !showAll || expandedSystem,
                 showChevron = showAll,
@@ -322,7 +331,7 @@ private fun SettingsCategoryHeader(
             if (showChevron) {
                 Icon(
                     imageVector = if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                    contentDescription = if (expanded) "Свернуть раздел" else "Развернуть раздел",
+                    contentDescription = if (expanded) tr("Свернуть раздел", "Collapse section") else tr("Развернуть раздел", "Expand section"),
                     tint = tokens.accent
                 )
             }
@@ -340,12 +349,32 @@ private fun AppearancePresetsCard(
     val tokens = LocalMcTheme.current
     GlassCard(elevated = true, modifier = Modifier.fillMaxWidth()) {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(
+                text = tr("Язык интерфейса", "App Language"),
+                style = MaterialTheme.typography.titleMedium,
+                color = tokens.textPrimary
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                GlassChip(
+                    label = "Русский",
+                    selected = atmosphere.appLanguage != "en",
+                    onClick = { onUpdateAtmosphere(atmosphere.copy(appLanguage = "ru")) },
+                    modifier = Modifier.testTag("settings_lang_ru")
+                )
+                GlassChip(
+                    label = "English",
+                    selected = atmosphere.appLanguage == "en",
+                    onClick = { onUpdateAtmosphere(atmosphere.copy(appLanguage = "en")) },
+                    modifier = Modifier.testTag("settings_lang_en")
+                )
+            }
+
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("Цветовые пресеты (${AtmospherePresets.all.size})", style = MaterialTheme.typography.titleMedium, color = tokens.textPrimary)
+                Text(tr("Цветовые пресеты (${AtmospherePresets.all.size})", "Color presets (${AtmospherePresets.all.size})"), style = MaterialTheme.typography.titleMedium, color = tokens.textPrimary)
                 TextButton(
                     onClick = {
                         val exportJson = JSONObject().apply {
@@ -362,12 +391,12 @@ private fun AppearancePresetsCard(
                             putExtra(Intent.EXTRA_TEXT, exportJson)
                         }
                         runCatching {
-                            context.startActivity(Intent.createChooser(share, "Экспорт темы"))
+                            context.startActivity(Intent.createChooser(share, "Export theme"))
                         }
                     }
                 ) {
                     Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Text(" Экспорт", color = tokens.accent)
+                    Text(" ${tr("Экспорт", "Export")}", color = tokens.accent)
                 }
             }
 
@@ -400,7 +429,7 @@ private fun AppearancePresetsCard(
                 }
             }
 
-            Text("Акцентный цвет", style = MaterialTheme.typography.labelLarge, color = tokens.textSecondary)
+            Text(tr("Акцентный цвет", "Accent color"), style = MaterialTheme.typography.labelLarge, color = tokens.textSecondary)
             val accentSwatches = listOf(
                 null,
                 Color(0xFFB8A9FF),
@@ -440,19 +469,20 @@ private fun CardAppearanceCard(
     onUpdateAtmosphere: (AtmosphereConfig) -> Unit
 ) {
     val tokens = LocalMcTheme.current
+    val lang = LocalAppLanguage.current
     GlassCard(modifier = Modifier.fillMaxWidth()) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("Карточки и поверхности", style = MaterialTheme.typography.titleMedium, color = tokens.textPrimary)
-            Text("Цвет карточек", style = MaterialTheme.typography.labelLarge, color = tokens.textSecondary)
+            Text(tr("Карточки и поверхности", "Cards & Surfaces"), style = MaterialTheme.typography.titleMedium, color = tokens.textPrimary)
+            Text(tr("Цвет карточек", "Card color"), style = MaterialTheme.typography.labelLarge, color = tokens.textSecondary)
             val cardSwatches = listOf(
-                null to "Пресет",
-                Color(0xFF000000) to "Чёрный",
-                Color(0xFF131620) to "Графит",
-                Color(0xFF16202C) to "Сталь",
-                Color(0xFF1C172E) to "Индиго",
-                Color(0xFF13221B) to "Хвоя",
-                Color(0xFF241614) to "Янтарь",
-                Color(0xFF24141E) to "Рубин"
+                null to tr(lang, "Пресет", "Preset"),
+                Color(0xFF000000) to tr(lang, "Чёрный", "Black"),
+                Color(0xFF131620) to tr(lang, "Графит", "Graphite"),
+                Color(0xFF16202C) to tr(lang, "Сталь", "Steel"),
+                Color(0xFF1C172E) to tr(lang, "Индиго", "Indigo"),
+                Color(0xFF13221B) to tr(lang, "Хвоя", "Pine"),
+                Color(0xFF241614) to tr(lang, "Янтарь", "Amber"),
+                Color(0xFF24141E) to tr(lang, "Рубин", "Ruby")
             )
             LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 items(cardSwatches) { (swatch, label) ->
@@ -479,28 +509,28 @@ private fun CardAppearanceCard(
                 }
             }
 
-            Text("Яркость карточек: ${(atmosphere.cardBrightness.coerceIn(0f, 1f) * 100).toInt()}%", style = MaterialTheme.typography.labelMedium, color = tokens.textSecondary)
+            Text("${tr("Яркость карточек", "Card brightness")}: ${(atmosphere.cardBrightness.coerceIn(0f, 1f) * 100).toInt()}%", style = MaterialTheme.typography.labelMedium, color = tokens.textSecondary)
             ModernSlider(
                 value = atmosphere.cardBrightness.coerceIn(0f, 1f),
                 onValueChange = { onUpdateAtmosphere(atmosphere.copy(cardBrightness = it.coerceIn(0f, 1f))) },
                 valueRange = 0f..1f
             )
-            Text("Контраст рамок карточек: ${(atmosphere.cardBorderIntensity.coerceIn(0f, 1f) * 100).toInt()}%", style = MaterialTheme.typography.labelMedium, color = tokens.textSecondary)
+            Text("${tr("Контраст рамок карточек", "Card border contrast")}: ${(atmosphere.cardBorderIntensity.coerceIn(0f, 1f) * 100).toInt()}%", style = MaterialTheme.typography.labelMedium, color = tokens.textSecondary)
             ModernSlider(
                 value = atmosphere.cardBorderIntensity.coerceIn(0f, 1f),
                 onValueChange = { onUpdateAtmosphere(atmosphere.copy(cardBorderIntensity = it.coerceIn(0f, 1f))) },
                 valueRange = 0f..1f
             )
-            Text("Скругление карточек: ${atmosphere.cardCornerRadiusDp} dp", style = MaterialTheme.typography.labelMedium, color = tokens.textSecondary)
+            Text("${tr("Скругление карточек", "Corner radius")}: ${atmosphere.cardCornerRadiusDp} dp", style = MaterialTheme.typography.labelMedium, color = tokens.textSecondary)
             ModernSlider(
                 value = atmosphere.cardCornerRadiusDp.toFloat(),
                 onValueChange = { onUpdateAtmosphere(atmosphere.copy(cardCornerRadiusDp = it.toInt())) },
                 valueRange = 12f..32f
             )
-            SettingSwitchRow("Повышенный контраст карточек", atmosphere.highContrastCards) {
+            SettingSwitchRow(tr("Повышенный контраст карточек", "High-contrast cards"), atmosphere.highContrastCards) {
                 onUpdateAtmosphere(atmosphere.copy(highContrastCards = it))
             }
-            Text("Тени карточек: ${(atmosphere.cardShadowIntensity.coerceIn(0f, 1f) * 100).toInt()}%", style = MaterialTheme.typography.labelMedium, color = tokens.textSecondary)
+            Text("${tr("Тени карточек", "Card shadows")}: ${(atmosphere.cardShadowIntensity.coerceIn(0f, 1f) * 100).toInt()}%", style = MaterialTheme.typography.labelMedium, color = tokens.textSecondary)
             ModernSlider(
                 value = atmosphere.cardShadowIntensity.coerceIn(0f, 1f),
                 onValueChange = {
@@ -522,28 +552,28 @@ private fun GlobalVisualCard(
     val tokens = LocalMcTheme.current
     GlassCard(modifier = Modifier.fillMaxWidth()) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("Визуализация и общий фон", style = MaterialTheme.typography.titleMedium, color = tokens.textPrimary)
-            SettingSwitchRow("Вспышки и волны при касании", atmosphere.touchReactionEnabled) {
+            Text(tr("Визуализация и общий фон", "Visuals & Background"), style = MaterialTheme.typography.titleMedium, color = tokens.textPrimary)
+            SettingSwitchRow(tr("Вспышки и волны при касании", "Touch flashes & ripples"), atmosphere.touchReactionEnabled) {
                 onUpdateAtmosphere(atmosphere.copy(touchReactionEnabled = it))
             }
             if (atmosphere.touchReactionEnabled) {
-                Text("Яркость вспышек при касании: ${(atmosphere.touchFlashIntensity.coerceIn(0.05f, 1.0f) * 100).toInt()}%", style = MaterialTheme.typography.labelMedium, color = tokens.textSecondary)
+                Text("${tr("Яркость вспышек при касании", "Touch flash intensity")}: ${(atmosphere.touchFlashIntensity.coerceIn(0.05f, 1.0f) * 100).toInt()}%", style = MaterialTheme.typography.labelMedium, color = tokens.textSecondary)
                 ModernSlider(
                     value = atmosphere.touchFlashIntensity.coerceIn(0.05f, 1.0f),
                     onValueChange = { onUpdateAtmosphere(atmosphere.copy(touchFlashIntensity = it.coerceIn(0.05f, 1.0f))) },
                     valueRange = 0.05f..1.0f
                 )
             }
-            SettingSwitchRow("Параллакс по гироскопу", atmosphere.gyroParallaxEnabled) {
+            SettingSwitchRow(tr("Параллакс по гироскопу", "Gyroscope parallax"), atmosphere.gyroParallaxEnabled) {
                 onUpdateAtmosphere(atmosphere.copy(gyroParallaxEnabled = it))
             }
-            Text("Интенсивность подсветки: ${(atmosphere.fluidIntensity.coerceIn(0.05f, 1.0f) * 100).toInt()}%", style = MaterialTheme.typography.labelMedium, color = tokens.textSecondary)
+            Text("${tr("Интенсивность подсветки", "Glow intensity")}: ${(atmosphere.fluidIntensity.coerceIn(0.05f, 1.0f) * 100).toInt()}%", style = MaterialTheme.typography.labelMedium, color = tokens.textSecondary)
             ModernSlider(
                 value = atmosphere.fluidIntensity.coerceIn(0.05f, 1.0f),
                 onValueChange = { onUpdateAtmosphere(atmosphere.copy(fluidIntensity = it.coerceIn(0.05f, 1.0f))) },
                 valueRange = 0.05f..1.0f
             )
-            Text("Скорость переливания градиента: ${"%.1f".format(atmosphere.fluidSpeed)}x", style = MaterialTheme.typography.labelMedium, color = tokens.textSecondary)
+            Text("${tr("Скорость переливания градиента", "Gradient speed")}: ${"%.1f".format(atmosphere.fluidSpeed)}x", style = MaterialTheme.typography.labelMedium, color = tokens.textSecondary)
             ModernSlider(
                 value = atmosphere.fluidSpeed.coerceIn(0.1f, 2.5f),
                 onValueChange = { onUpdateAtmosphere(atmosphere.copy(fluidSpeed = it.coerceIn(0.1f, 2.5f))) },
@@ -561,18 +591,18 @@ private fun MusicVisualCard(
     val tokens = LocalMcTheme.current
     GlassCard(modifier = Modifier.fillMaxWidth()) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("Фон и свет в Музыке", style = MaterialTheme.typography.titleMedium, color = tokens.textPrimary)
-            SettingSwitchRow("Мягкий свет из центра в Музыке", atmosphere.musicGradientEnabled) {
+            Text(tr("Фон и свет в Музыке", "Music Glow & Background"), style = MaterialTheme.typography.titleMedium, color = tokens.textPrimary)
+            SettingSwitchRow(tr("Мягкий свет за обложкой в Музыке", "Soft glow behind Music artwork"), atmosphere.musicGradientEnabled) {
                 onUpdateAtmosphere(atmosphere.copy(musicGradientEnabled = it))
             }
-            SettingSwitchRow("Чистый чёрный AMOLED в Музыке", atmosphere.musicAmoledBlack) {
+            SettingSwitchRow(tr("Чистый чёрный AMOLED в Музыке", "Pure black AMOLED in Music"), atmosphere.musicAmoledBlack) {
                 onUpdateAtmosphere(atmosphere.copy(musicAmoledBlack = it))
             }
 
-            Text("Палитра фона Музыки", style = MaterialTheme.typography.labelLarge, color = tokens.textSecondary)
+            Text(tr("Палитра фона Музыки", "Music background preset"), style = MaterialTheme.typography.labelLarge, color = tokens.textSecondary)
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 item(key = "music_preset_follow") {
-                    GlassChip(label = "Как в теме", selected = atmosphere.musicBgPresetId == null, onClick = {
+                    GlassChip(label = tr("Как в теме", "Follow theme"), selected = atmosphere.musicBgPresetId == null, onClick = {
                         onUpdateAtmosphere(atmosphere.copy(musicBgPresetId = null))
                     })
                 }
@@ -583,7 +613,7 @@ private fun MusicVisualCard(
                 }
             }
 
-            Text("Цвет центрального свечения", style = MaterialTheme.typography.labelLarge, color = tokens.textSecondary)
+            Text(tr("Цвет свечения", "Glow color"), style = MaterialTheme.typography.labelLarge, color = tokens.textSecondary)
             val musicAccentSwatches = listOf(null, Color(0xFFB8A9FF), Color(0xFF72F2CE), Color(0xFFFF9B73), Color(0xFF7CC6FF), Color(0xFFF7CE77), Color(0xFFF5B5CE))
             LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 items(musicAccentSwatches) { swatch ->
@@ -603,25 +633,25 @@ private fun MusicVisualCard(
             }
 
             if (atmosphere.musicGradientEnabled) {
-                Text("Яркость свечения Музыки: ${(atmosphere.musicGradientIntensity.coerceIn(0.05f, 1.0f) * 100).toInt()}%", style = MaterialTheme.typography.labelMedium, color = tokens.textSecondary)
+                Text("${tr("Яркость свечения Музыки", "Music glow intensity")}: ${(atmosphere.musicGradientIntensity.coerceIn(0.05f, 1.0f) * 100).toInt()}%", style = MaterialTheme.typography.labelMedium, color = tokens.textSecondary)
                 ModernSlider(
                     value = atmosphere.musicGradientIntensity.coerceIn(0.05f, 1.0f),
                     onValueChange = { onUpdateAtmosphere(atmosphere.copy(musicGradientIntensity = it.coerceIn(0.05f, 1.0f))) },
                     valueRange = 0.05f..1.0f
                 )
-                Text("Плавная скорость дрейфа: ${"%.1f".format(atmosphere.musicGradientSpeed)}x", style = MaterialTheme.typography.labelMedium, color = tokens.textSecondary)
+                Text("${tr("Плавная скорость дрейфа", "Drift speed")}: ${"%.1f".format(atmosphere.musicGradientSpeed)}x", style = MaterialTheme.typography.labelMedium, color = tokens.textSecondary)
                 ModernSlider(
                     value = atmosphere.musicGradientSpeed.coerceIn(0.1f, 2.5f),
                     onValueChange = { onUpdateAtmosphere(atmosphere.copy(musicGradientSpeed = it.coerceIn(0.1f, 2.5f))) },
                     valueRange = 0.1f..2.5f
                 )
-                Text("Концентрация света в центре: ${(atmosphere.musicGradientSharpness.coerceIn(0.1f, 1.0f) * 100).toInt()}%", style = MaterialTheme.typography.labelMedium, color = tokens.textSecondary)
+                Text("${tr("Концентрация света в центре", "Center focus")}: ${(atmosphere.musicGradientSharpness.coerceIn(0.1f, 1.0f) * 100).toInt()}%", style = MaterialTheme.typography.labelMedium, color = tokens.textSecondary)
                 ModernSlider(
                     value = atmosphere.musicGradientSharpness.coerceIn(0.1f, 1.0f),
                     onValueChange = { onUpdateAtmosphere(atmosphere.copy(musicGradientSharpness = it.coerceIn(0.1f, 1.0f))) },
                     valueRange = 0.1f..1.0f
                 )
-                Text("Отклик на громкость: ${(atmosphere.musicAudioReactivity.coerceIn(0.0f, 1.5f) * 100).toInt()}%", style = MaterialTheme.typography.labelMedium, color = tokens.textSecondary)
+                Text("${tr("Отклик на громкость", "Audio reactivity")}: ${(atmosphere.musicAudioReactivity.coerceIn(0.0f, 1.5f) * 100).toInt()}%", style = MaterialTheme.typography.labelMedium, color = tokens.textSecondary)
                 ModernSlider(
                     value = atmosphere.musicAudioReactivity.coerceIn(0.0f, 1.5f),
                     onValueChange = { onUpdateAtmosphere(atmosphere.copy(musicAudioReactivity = it.coerceIn(0.0f, 1.5f))) },
@@ -642,17 +672,17 @@ private fun FocusModeSettingsCard(
     val tokens = LocalMcTheme.current
     GlassCard(elevated = true, modifier = Modifier.fillMaxWidth()) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("Настройки Focus", style = MaterialTheme.typography.titleMedium, color = tokens.textPrimary)
-            SettingSwitchRow("AMOLED чёрный фон в Focus", atmosphere.focusAmoledBlack) {
+            Text(tr("Настройки Фокус", "Focus Settings"), style = MaterialTheme.typography.titleMedium, color = tokens.textPrimary)
+            SettingSwitchRow(tr("AMOLED чёрный фон в Фокусе", "AMOLED black background in Focus"), atmosphere.focusAmoledBlack) {
                 onUpdateAtmosphere(atmosphere.copy(focusAmoledBlack = it))
             }
-            SettingSwitchRow("Переливающийся градиент в Focus", atmosphere.focusGradientEnabled) {
+            SettingSwitchRow(tr("Переливающийся градиент в Фокусе", "Gradient glow in Focus"), atmosphere.focusGradientEnabled) {
                 onUpdateAtmosphere(atmosphere.copy(focusGradientEnabled = it))
             }
-            Text("Палитра градиента Focus", style = MaterialTheme.typography.labelLarge, color = tokens.textSecondary)
+            Text(tr("Палитра градиента Фокуса", "Focus gradient preset"), style = MaterialTheme.typography.labelLarge, color = tokens.textSecondary)
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 item(key = "focus_preset_follow") {
-                    GlassChip(label = "Как в теме", selected = atmosphere.focusBgPresetId == null, onClick = {
+                    GlassChip(label = tr("Как в теме", "Follow theme"), selected = atmosphere.focusBgPresetId == null, onClick = {
                         onUpdateAtmosphere(atmosphere.copy(focusBgPresetId = null))
                     })
                 }
@@ -665,12 +695,15 @@ private fun FocusModeSettingsCard(
 
             if (atmosphere.focusGradientEnabled) {
                 Text(
-                    text = "Яркость градиента Focus: ${(focusSettings.gradientBrightness.coerceIn(0.05f, 1.0f) * 100).toInt()}%",
+                    text = "${tr("Яркость градиента Фокуса", "Focus gradient brightness")}: ${(focusSettings.gradientBrightness.coerceIn(0.05f, 1.0f) * 100).toInt()}%",
                     style = MaterialTheme.typography.labelLarge,
                     color = tokens.accent
                 )
                 Text(
-                    text = "Смягчённая палитра (-50% яркости от прошлой версии) для спокойной концентрации без нагрузки на глаза.",
+                    text = tr(
+                        "Смягчённая палитра (-50% яркости от прошлой версии) для спокойной концентрации без нагрузки на глаза.",
+                        "Softened palette (-50% brightness) for calm concentration without eye strain."
+                    ),
                     style = MaterialTheme.typography.bodySmall,
                     color = tokens.textSecondary
                 )
@@ -681,7 +714,7 @@ private fun FocusModeSettingsCard(
                 )
 
                 Text(
-                    text = "Усиление вспышек под музыку: +${focusSettings.focusFlashBoostPercent.coerceIn(0, 200)}%",
+                    text = "${tr("Усиление вспышек под музыку", "Music flash boost")}: +${focusSettings.focusFlashBoostPercent.coerceIn(0, 200)}%",
                     style = MaterialTheme.typography.labelLarge,
                     color = tokens.accent
                 )
@@ -692,7 +725,7 @@ private fun FocusModeSettingsCard(
                     modifier = Modifier.testTag("focus_flash_boost_slider")
                 )
 
-                Text("Скорость переливания в Focus: ${"%.1f".format(atmosphere.focusGradientSpeed)}x", style = MaterialTheme.typography.labelMedium, color = tokens.textSecondary)
+                Text("${tr("Скорость переливания в Фокусе", "Focus gradient speed")}: ${"%.1f".format(atmosphere.focusGradientSpeed)}x", style = MaterialTheme.typography.labelMedium, color = tokens.textSecondary)
                 ModernSlider(
                     value = atmosphere.focusGradientSpeed.coerceIn(0.1f, 2.5f),
                     onValueChange = { onUpdateAtmosphere(atmosphere.copy(focusGradientSpeed = it.coerceIn(0.1f, 2.5f))) },
@@ -700,7 +733,7 @@ private fun FocusModeSettingsCard(
                 )
             }
 
-            SettingSwitchRow("Завершать фокус при сворачивании (для DeX можно выкл.)", focusSettings.stopOnMinimize) {
+            SettingSwitchRow(tr("Завершать фокус при сворачивании (для DeX можно выкл.)", "Stop Focus on minimize (disable for DeX)"), focusSettings.stopOnMinimize) {
                 onUpdateFocusSettings(focusSettings.copy(stopOnMinimize = it))
             }
             var dailyGoalDraft by remember(focusSettings.dailyGoalMinutes) {
@@ -715,7 +748,7 @@ private fun FocusModeSettingsCard(
                         onUpdateFocusSettings(focusSettings.copy(dailyGoalMinutes = mins))
                     }
                 },
-                label = { Text("Дневная цель фокуса (мин, 5–720)") },
+                label = { Text(tr("Дневная цель фокуса (мин, 5–720)", "Daily focus goal (min, 5–720)")) },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 singleLine = true,
                 modifier = Modifier
@@ -736,24 +769,27 @@ private fun ExperimentalFeaturesCard(
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = tokens.accent)
-                Text("Граф знаний и симулятор", style = MaterialTheme.typography.titleMedium, color = tokens.textPrimary)
+                Text(tr("Граф знаний и симулятор", "Knowledge Graph & Simulator"), style = MaterialTheme.typography.titleMedium, color = tokens.textPrimary)
             }
             SettingSwitchRow(
-                title = "Физика графа",
+                title = tr("Физика графа", "Graph physics"),
                 checked = atmosphere.graphSpacePhysicsEnabled,
                 switchModifier = Modifier.testTag("graph_space_physics_switch")
             ) {
                 onUpdateAtmosphere(atmosphere.copy(graphSpacePhysicsEnabled = it))
             }
             SettingSwitchRow(
-                title = "What If (Вкладка)",
+                title = tr("What If (Вкладка)", "What If (Tab)"),
                 checked = atmosphere.whatIfEnabled,
                 switchModifier = Modifier.testTag("what_if_enabled_switch")
             ) {
                 onUpdateAtmosphere(atmosphere.copy(whatIfEnabled = it))
             }
             Text(
-                text = "Офлайн-симулятор сценариев (в разделе «Все разделы» и Ctrl+9 в DeX).",
+                text = tr(
+                    "Офлайн-симулятор сценариев (в разделе «Все разделы» и Ctrl+9 в DeX).",
+                    "Offline scenario simulator (in All Sections and Ctrl+9 in DeX)."
+                ),
                 style = MaterialTheme.typography.bodySmall,
                 color = tokens.textSecondary
             )
@@ -774,8 +810,13 @@ private fun AiIntegrationCard(
     onShowMessage: (String) -> Unit
 ) {
     val tokens = LocalMcTheme.current
+    val lang = LocalAppLanguage.current
     var geminiKeyDraft by remember(geminiApiKey) { mutableStateOf(geminiApiKey) }
-    var geminiModelDraft by remember(geminiModel) { mutableStateOf(geminiModel) }
+    var geminiModelDraft by remember(geminiModel) {
+        mutableStateOf(
+            if (geminiModel == "gemini-3.5-flash-lite") "gemini-2.5-flash" else geminiModel
+        )
+    }
     var openAiKeyDraft by remember(openAiApiKey) { mutableStateOf(openAiApiKey) }
     var openAiModelDraft by remember(openAiModel) { mutableStateOf(openAiModel) }
     val aiUnlocked = geminiApiKey.isNotBlank() || openAiApiKey.isNotBlank()
@@ -784,7 +825,7 @@ private fun AiIntegrationCard(
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = tokens.accent)
-                Text("ИИ-помощник (Gemini / ChatGPT)", style = MaterialTheme.typography.titleMedium, color = tokens.textPrimary)
+                Text(tr("ИИ-помощник (Gemini / ChatGPT)", "AI Assistant (Gemini / ChatGPT)"), style = MaterialTheme.typography.titleMedium, color = tokens.textPrimary)
             }
             Surface(
                 shape = RoundedCornerShape(10.dp),
@@ -794,9 +835,12 @@ private fun AiIntegrationCard(
             ) {
                 Text(
                     text = if (aiUnlocked) {
-                        "ИИ-помощник активен и отображается на главном экране и в меню."
+                        tr("ИИ-помощник активен и отображается на главном экране и в меню.", "AI Assistant is active on Home and in the menu.")
                     } else {
-                        "Раздел «ИИ-помощник» скрыт. Введите Gemini API-ключ или OpenAI API-ключ и сохраните, чтобы включить ассистента."
+                        tr(
+                            "Раздел «ИИ-помощник» скрыт. Введите Gemini API-ключ или OpenAI API-ключ и сохраните, чтобы включить ассистента.",
+                            "AI Assistant is hidden. Enter a Gemini or OpenAI API key and save to enable it."
+                        )
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = if (aiUnlocked) tokens.success else tokens.textSecondary,
@@ -804,7 +848,7 @@ private fun AiIntegrationCard(
                 )
             }
 
-            Text("Активный провайдер", style = MaterialTheme.typography.labelLarge, color = tokens.textSecondary)
+            Text(tr("Активный провайдер", "Active provider"), style = MaterialTheme.typography.labelLarge, color = tokens.textSecondary)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 GlassChip(label = "Gemini", selected = aiProvider == AiProviderMode.GEMINI, onClick = { onSetAiProvider(AiProviderMode.GEMINI) })
                 GlassChip(label = "ChatGPT", selected = aiProvider == AiProviderMode.CHATGPT, onClick = { onSetAiProvider(AiProviderMode.CHATGPT) })
@@ -813,7 +857,7 @@ private fun AiIntegrationCard(
             OutlinedTextField(
                 value = geminiKeyDraft,
                 onValueChange = { geminiKeyDraft = it },
-                label = { Text("Gemini API Key (AIza... из Google AI Studio)") },
+                label = { Text(tr("Ключ Gemini API (AIza...)", "Gemini API Key (AIza...)")) },
                 singleLine = true,
                 visualTransformation = PasswordVisualTransformation(),
                 modifier = Modifier
@@ -821,7 +865,7 @@ private fun AiIntegrationCard(
                     .testTag("settings_gemini_key_input")
             )
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(listOf("gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-3.5-flash-lite")) { m ->
+                items(listOf("gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash")) { m ->
                     GlassChip(label = m, selected = geminiModelDraft == m, onClick = { geminiModelDraft = m })
                 }
             }
@@ -829,7 +873,7 @@ private fun AiIntegrationCard(
             OutlinedTextField(
                 value = openAiKeyDraft,
                 onValueChange = { openAiKeyDraft = it },
-                label = { Text("OpenAI API Key (sk-... для ChatGPT)") },
+                label = { Text(tr("Ключ OpenAI API (sk-... для ChatGPT)", "OpenAI API Key (sk-...)")) },
                 singleLine = true,
                 visualTransformation = PasswordVisualTransformation(),
                 modifier = Modifier
@@ -843,7 +887,7 @@ private fun AiIntegrationCard(
             }
 
             GlassButton(
-                text = "Сохранить настройки ИИ",
+                text = tr("Сохранить настройки ИИ", "Save AI settings"),
                 primary = true,
                 onClick = {
                     val cleanGemini = geminiKeyDraft.trim()
@@ -856,8 +900,11 @@ private fun AiIntegrationCard(
                         onSetAiProvider(AiProviderMode.CHATGPT)
                     }
                     onShowMessage(
-                        if (cleanGemini.isNotBlank() || cleanOpenAi.isNotBlank()) "ИИ-помощник включён и сохранён"
-                        else "Ключи очищены, ИИ-помощник скрыт"
+                        if (cleanGemini.isNotBlank() || cleanOpenAi.isNotBlank()) {
+                            tr(lang, "ИИ-помощник включён и сохранён", "AI Assistant enabled and saved")
+                        } else {
+                            tr(lang, "Ключи очищены, ИИ-помощник скрыт", "Keys cleared, AI Assistant hidden")
+                        }
                     )
                 },
                 modifier = Modifier
@@ -877,6 +924,7 @@ private fun TelegramBotIntegrationCard(
     onShowMessage: (String) -> Unit
 ) {
     val tokens = LocalMcTheme.current
+    val lang = LocalAppLanguage.current
     var botTokenDraft by remember(telegramBotToken) { mutableStateOf(telegramBotToken) }
     var chatIdDraft by remember(telegramChatId) { mutableStateOf(telegramChatId) }
 
@@ -884,17 +932,20 @@ private fun TelegramBotIntegrationCard(
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Icon(Icons.AutoMirrored.Rounded.Send, contentDescription = null, tint = tokens.accent)
-                Text("Telegram-бот для Mind Telegram", style = MaterialTheme.typography.titleMedium, color = tokens.textPrimary)
+                Text(tr("Telegram-бот для Mind Telegram", "Telegram Bot for Mind Telegram"), style = MaterialTheme.typography.titleMedium, color = tokens.textPrimary)
             }
             Text(
-                text = "Добавьте бота из @BotFather администратором вашего Telegram-канала. При публикации через «Mind Telegram» фото, видео, дата и описание сразу отправятся в канал и сохранятся локально в приложении.",
+                text = tr(
+                    "Добавьте бота из @BotFather администратором вашего Telegram-канала. При публикации через «Mind Telegram» фото, видео, дата и описание сразу отправятся в канал и сохранятся локально в приложении.",
+                    "Add your @BotFather bot as an admin of your Telegram channel. Posts created via Mind Telegram are published to the channel and saved locally."
+                ),
                 style = MaterialTheme.typography.bodySmall,
                 color = tokens.textSecondary
             )
             OutlinedTextField(
                 value = botTokenDraft,
                 onValueChange = { botTokenDraft = it },
-                label = { Text("Token Telegram-бота (123456:ABC...)") },
+                label = { Text(tr("Токен Telegram-бота (123456:ABC...)", "Telegram Bot Token (123456:ABC...)")) },
                 singleLine = true,
                 visualTransformation = PasswordVisualTransformation(),
                 modifier = Modifier
@@ -904,19 +955,19 @@ private fun TelegramBotIntegrationCard(
             OutlinedTextField(
                 value = chatIdDraft,
                 onValueChange = { chatIdDraft = it },
-                label = { Text("@канал или Chat ID (например -100...)") },
-                placeholder = { Text(profileTelegramChannel.ifBlank { "@my_channel или -1001234567890" }) },
+                label = { Text(tr("@канал или Chat ID (например -100...)", "@channel or Chat ID (e.g. -100...)")) },
+                placeholder = { Text(profileTelegramChannel.ifBlank { "@my_channel / -1001234567890" }) },
                 singleLine = true,
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("settings_tg_chat_id_input")
             )
             GlassButton(
-                text = "Сохранить Telegram-бота",
+                text = tr("Сохранить Telegram-бота", "Save Telegram bot"),
                 primary = false,
                 onClick = {
                     onSaveTelegramBotConfig(botTokenDraft.trim(), chatIdDraft.trim())
-                    onShowMessage("Настройки Telegram-бота сохранены")
+                    onShowMessage(tr(lang, "Настройки Telegram-бота сохранены", "Telegram bot settings saved"))
                 },
                 modifier = Modifier
                     .fillMaxWidth()
@@ -936,8 +987,8 @@ private fun NotificationsSettingsCard(
     val tokens = LocalMcTheme.current
     GlassCard(modifier = Modifier.fillMaxWidth()) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("Уведомления и тихие часы", style = MaterialTheme.typography.titleMedium, color = tokens.textPrimary)
-            SettingSwitchRow("Ежедневное напоминание", notificationSettings.enabled) { wantEnable ->
+            Text(tr("Уведомления и тихие часы", "Notifications & Quiet Hours"), style = MaterialTheme.typography.titleMedium, color = tokens.textPrimary)
+            SettingSwitchRow(tr("Ежедневное напоминание", "Daily reminder"), notificationSettings.enabled) { wantEnable ->
                 if (wantEnable && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                     onLaunchNotifPermission()
                 } else {
@@ -950,17 +1001,17 @@ private fun NotificationsSettingsCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "Время: %02d:%02d".format(notificationSettings.reminderHour, notificationSettings.reminderMinute),
+                    text = "${tr("Время", "Time")}: %02d:%02d".format(notificationSettings.reminderHour, notificationSettings.reminderMinute),
                     style = MaterialTheme.typography.bodyLarge,
                     color = tokens.textPrimary
                 )
                 Row {
                     TextButton(onClick = {
                         onUpdateNotifications(notificationSettings.copy(reminderHour = (notificationSettings.reminderHour + 1) % 24))
-                    }) { Text("+1 час", color = tokens.accent) }
+                    }) { Text(tr("+1 час", "+1h"), color = tokens.accent) }
                     TextButton(onClick = {
                         onUpdateNotifications(notificationSettings.copy(reminderMinute = (notificationSettings.reminderMinute + 15) % 60))
-                    }) { Text("+15 мин", color = tokens.accent) }
+                    }) { Text(tr("+15 мин", "+15m"), color = tokens.accent) }
                 }
             }
             Row(
@@ -969,16 +1020,16 @@ private fun NotificationsSettingsCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "Тихие часы: %02d:00 – %02d:00".format(notificationSettings.quietStartHour, notificationSettings.quietEndHour),
+                    text = "${tr("Тихие часы", "Quiet hours")}: %02d:00 – %02d:00".format(notificationSettings.quietStartHour, notificationSettings.quietEndHour),
                     style = MaterialTheme.typography.bodyMedium,
                     color = tokens.textSecondary
                 )
                 TextButton(onClick = {
                     onUpdateNotifications(notificationSettings.copy(quietStartHour = (notificationSettings.quietStartHour + 1) % 24))
-                }) { Text("Сдвинуть", color = tokens.accent) }
+                }) { Text(tr("Сдвинуть", "Shift"), color = tokens.accent) }
             }
             GlassButton(
-                text = if (notificationSettings.soundUri == null) "Выбрать звук уведомления" else "Звук выбран · Изменить",
+                text = if (notificationSettings.soundUri == null) tr("Выбрать звук уведомления", "Pick notification sound") else tr("Звук выбран · Изменить", "Sound selected · Change"),
                 primary = false,
                 onClick = {
                     val intent = Intent(RingtoneManager.ACTION_RINGTONE_PICKER).apply {
@@ -1001,21 +1052,24 @@ private fun BackupSettingsCard(
     val tokens = LocalMcTheme.current
     GlassCard(modifier = Modifier.fillMaxWidth()) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("Резервное копирование", style = MaterialTheme.typography.titleMedium, color = tokens.textPrimary)
+            Text(tr("Резервное копирование", "Backup & Restore"), style = MaterialTheme.typography.titleMedium, color = tokens.textPrimary)
             Text(
-                text = "Экспортируйте или восстановите все данные, фото, видео и настройки одним ZIP/JSON-файлом.",
+                text = tr(
+                    "Экспортируйте или восстановите все данные, фото, видео и настройки одним ZIP/JSON-файлом.",
+                    "Export or restore all data, photos, videos and settings in a single ZIP/JSON archive."
+                ),
                 style = MaterialTheme.typography.bodyMedium,
                 color = tokens.textSecondary
             )
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 GlassButton(
-                    text = "Экспорт ZIP",
+                    text = tr("Экспорт ZIP", "Export ZIP"),
                     onClick = onLaunchExport,
                     primary = true,
                     modifier = Modifier.weight(1f).testTag("export_backup_button")
                 )
                 GlassButton(
-                    text = "Импорт ZIP/JSON",
+                    text = tr("Импорт ZIP/JSON", "Import ZIP/JSON"),
                     onClick = onLaunchImport,
                     primary = false,
                     modifier = Modifier.weight(1f).testTag("import_backup_button")
@@ -1033,44 +1087,45 @@ private fun AppUpdateSettingsCard(
     onShowMessage: (String) -> Unit
 ) {
     val tokens = LocalMcTheme.current
+    val lang = LocalAppLanguage.current
     var updateLinkDraft by remember(appUpdateUrl) { mutableStateOf(appUpdateUrl) }
 
     GlassCard(elevated = true, modifier = Modifier.fillMaxWidth()) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Icon(Icons.Rounded.SystemUpdate, contentDescription = null, tint = tokens.accent)
-                Text("Обновление приложения", style = MaterialTheme.typography.titleMedium, color = tokens.textPrimary)
+                Text(tr("Обновление приложения", "App Update"), style = MaterialTheme.typography.titleMedium, color = tokens.textPrimary)
             }
             Text(
-                text = "Версия: ${BuildConfig.VERSION_NAME}",
+                text = "${tr("Версия", "Version")}: ${BuildConfig.VERSION_NAME}",
                 style = MaterialTheme.typography.bodySmall,
                 color = tokens.textSecondary
             )
             OutlinedTextField(
                 value = updateLinkDraft,
                 onValueChange = { updateLinkDraft = it },
-                label = { Text("Ссылка на GitHub-репозиторий / Releases / APK") },
+                label = { Text(tr("Ссылка на GitHub-репозиторий / Releases / APK", "GitHub repo / Releases / APK URL")) },
                 placeholder = { Text("https://github.com/user/repo") },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 GlassButton(
-                    text = "Сохранить ссылку",
+                    text = tr("Сохранить ссылку", "Save URL"),
                     primary = false,
                     onClick = {
                         onSaveAppUpdateUrl(updateLinkDraft.trim())
-                        onShowMessage("Ссылка обновлений сохранена")
+                        onShowMessage(tr(lang, "Ссылка обновлений сохранена", "Update URL saved"))
                     },
                     modifier = Modifier.weight(1f)
                 )
                 GlassButton(
-                    text = "Скачать APK",
+                    text = tr("Скачать APK", "Download APK"),
                     primary = true,
                     onClick = {
                         val raw = updateLinkDraft.trim()
                         if (raw.isEmpty()) {
-                            onShowMessage("Укажите ссылку на GitHub-репозиторий, Releases или APK")
+                            onShowMessage(tr(lang, "Укажите ссылку на GitHub-репозиторий, Releases или APK", "Enter a GitHub, Releases, or APK link"))
                         } else {
                             val withScheme = if (raw.startsWith("http://") || raw.startsWith("https://")) raw else "https://$raw"
                             val normalized = resolveDirectApkOrReleaseUrl(withScheme)
@@ -1078,7 +1133,7 @@ private fun AppUpdateSettingsCard(
                             runCatching {
                                 context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(normalized)))
                             }.onFailure {
-                                onShowMessage("Не удалось открыть ссылку")
+                                onShowMessage(tr(lang, "Не удалось открыть ссылку", "Could not open link"))
                             }
                         }
                     },

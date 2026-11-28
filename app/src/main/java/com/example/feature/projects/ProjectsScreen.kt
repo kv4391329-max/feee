@@ -56,6 +56,7 @@ import com.example.core.designsystem.LocalMcTheme
 import com.example.core.designsystem.McIcons
 import com.example.core.designsystem.MonoTabularFontFamily
 import com.example.core.designsystem.SectionHeader
+import com.example.core.designsystem.tr
 import com.example.data.local.ProjectActionEntity
 import com.example.data.local.ProjectEntity
 import com.example.data.local.ProjectExpenseEntity
@@ -213,8 +214,8 @@ fun ProjectsScreen(
         ) {
             item(key = "proj_header") {
                 SectionHeader(
-                    title = "Projects",
-                    subtitle = "Цели, этапы, сроки и финансы проектов",
+                    title = tr("Проекты", "Projects"),
+                    subtitle = tr("Цели, этапы, сроки и финансы проектов", "Goals, milestones, deadlines & finances"),
                     trailing = {
                         GlassButton(
                             text = "Создать",

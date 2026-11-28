@@ -43,7 +43,6 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.CheckCircle
@@ -85,41 +84,41 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.lerp
 import coil.compose.AsyncImage
 import com.example.MusicLibraryUiState
 import com.example.core.designsystem.EmptyStateCard
 import com.example.core.designsystem.GlassButton
 import com.example.core.designsystem.GlassCard
 import com.example.core.designsystem.GlassChip
+import com.example.core.designsystem.LocalAppLanguage
 import com.example.core.designsystem.LocalMcTheme
 import com.example.core.designsystem.McIcons
 import com.example.core.designsystem.ModernSlider
 import com.example.core.designsystem.MonoTabularFontFamily
+import com.example.core.designsystem.tr
 import com.example.core.model.RepeatMode
 import com.example.data.local.AudioTrackEntity
 import com.example.data.local.PlaylistEntity
@@ -128,9 +127,7 @@ import com.example.data.music.MusicController
 import com.example.data.music.MusicPlayerState
 import com.example.feature.focus.formatShortTime
 import java.io.File
-import kotlin.math.PI
 import kotlin.math.cos
-import kotlin.math.roundToInt
 import kotlin.math.sin
 
 private enum class LibraryFilterMode {
@@ -143,8 +140,6 @@ fun MusicScreen(
     library: MusicLibraryUiState,
     playerState: MusicPlayerState,
     musicController: MusicController,
-    telegramBotConfigured: Boolean = false,
-    onUploadTrackToTelegram: ((AudioTrackEntity, (Result<String>) -> Unit) -> Unit)? = null,
     onRefreshScan: () -> Unit,
     onAddSafFolder: (Uri) -> Unit,
     onPermissionResult: () -> Unit,
@@ -158,11 +153,14 @@ fun MusicScreen(
     onAddTrackToPlaylist: (Long, String) -> Unit,
     onRemovePlaylistTrack: (Long) -> Unit,
     onMovePlaylistTrack: (Long, Int, Int) -> Unit,
+    onArtworkCenterChanged: (Offset) -> Unit = {},
     onClose: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val view = LocalView.current
     val tokens = LocalMcTheme.current
+    val lang = LocalAppLanguage.current
     val density = LocalDensity.current
 
     var showLibrarySheet by remember { mutableStateOf(false) }
@@ -174,31 +172,21 @@ fun MusicScreen(
     var trackForPlaylistPicker by remember { mutableStateOf<AudioTrackEntity?>(null) }
     var showMultiAddSheet by remember { mutableStateOf(false) }
     var multiAddSearchQuery by remember { mutableStateOf("") }
-    val uploadingTrackUris = remember { mutableStateMapOf<String, Boolean>() }
 
-    val triggerTelegramUpload: (AudioTrackEntity) -> Unit = { track ->
-        if (uploadingTrackUris[track.uri] != true && onUploadTrackToTelegram != null) {
-            uploadingTrackUris[track.uri] = true
-            onUploadTrackToTelegram(track) { _ ->
-                uploadingTrackUris.remove(track.uri)
-            }
+    // Smooth shrink-to-pill collapse state (no fade-out)
+    var rawDragOffsetY by remember { mutableFloatStateOf(0f) }
+    var isDraggingDown by remember { mutableStateOf(false) }
+    var isCollapsingToPill by remember { mutableStateOf(false) }
+    val dismissThresholdPx = with(density) { 120.dp.toPx() }
+    val triggerCollapse: () -> Unit = {
+        if (onClose != null && !isCollapsingToPill) {
+            isCollapsingToPill = true
         }
     }
 
     BackHandler(enabled = onClose != null) {
-        onClose?.invoke()
+        triggerCollapse()
     }
-
-    // Smooth swipe-down-to-dismiss overlay state
-    var rawDragOffsetY by remember { mutableFloatStateOf(0f) }
-    var isDraggingDown by remember { mutableStateOf(false) }
-    val dismissThresholdPx = with(density) { 125.dp.toPx() }
-    val animatedOffsetY by animateFloatAsState(
-        targetValue = rawDragOffsetY,
-        animationSpec = tween(if (isDraggingDown) 0 else 220),
-        label = "music_overlay_drag_y"
-    )
-    val dragProgress = (animatedOffsetY / (dismissThresholdPx * 2f)).coerceIn(0f, 0.65f)
 
     // Real-time audio envelope state (runs frame loop ONLY while playing to save CPU/battery)
     var audioLevel by remember { mutableFloatStateOf(0f) }
@@ -277,48 +265,86 @@ fun MusicScreen(
             .sortedBy { it.orderIndex }
     }
 
-    val activeContextLabel = remember(library.playlists, library.activePlaylistId, library.tracks.size) {
+    val activeContextLabel = remember(library.playlists, library.activePlaylistId, library.tracks.size, lang) {
         val activePl = library.playlists.find { it.id == library.activePlaylistId }
-        activePl?.name ?: "Все треки (${library.tracks.size})"
+        activePl?.name ?: tr(lang, "Все треки (${library.tracks.size})", "All tracks (${library.tracks.size})")
     }
 
-    Box(
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
-            .offset { IntOffset(0, animatedOffsetY.roundToInt()) }
-            .graphicsLayer {
-                val scale = (1f - dragProgress * 0.10f).coerceIn(0.88f, 1f)
-                scaleX = scale
-                scaleY = scale
+            .windowInsetsPadding(WindowInsets.safeDrawing),
+        contentAlignment = Alignment.BottomCenter
+    ) {
+        val fullHeightDp = maxHeight
+        val maxHeightPx = with(density) { fullHeightDp.toPx() }.coerceAtLeast(300f)
+        val targetCollapse = if (isCollapsingToPill) 1f else (rawDragOffsetY / (maxHeightPx * 0.7f)).coerceIn(0f, 0.72f)
+        val collapseFraction by animateFloatAsState(
+            targetValue = targetCollapse,
+            animationSpec = tween(if (isDraggingDown && !isCollapsingToPill) 0 else 220),
+            label = "music_collapse_fraction",
+            finishedListener = { finalVal ->
+                if (isCollapsingToPill && finalVal >= 0.99f) {
+                    isCollapsingToPill = false
+                    rawDragOffsetY = 0f
+                    onClose?.invoke()
+                }
             }
-            .alpha(1f - dragProgress * 0.45f)
-            .pointerInput(onClose) {
-                detectVerticalDragGestures(
-                    onDragStart = { isDraggingDown = true },
-                    onDragEnd = {
-                        isDraggingDown = false
-                        if (rawDragOffsetY >= dismissThresholdPx && onClose != null) {
-                            rawDragOffsetY = 0f
-                            onClose()
-                        } else {
-                            rawDragOffsetY = 0f
-                        }
-                    },
-                    onDragCancel = {
-                        isDraggingDown = false
-                        rawDragOffsetY = 0f
-                    },
-                    onVerticalDrag = { change, dragAmount ->
-                        if (dragAmount > 0f || rawDragOffsetY > 0f) {
-                            change.consume()
-                            rawDragOffsetY = (rawDragOffsetY + dragAmount).coerceAtLeast(0f)
-                        }
+        )
+        val currentHeight = lerp(fullHeightDp, 56.dp, collapseFraction)
+        val currentHorizontalPad = 12.dp * collapseFraction
+        val currentBottomPad = 8.dp * collapseFraction
+        val currentCornerRadius = 15.dp * collapseFraction
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = currentHorizontalPad)
+                .padding(bottom = currentBottomPad)
+                .height(currentHeight)
+                .clip(RoundedCornerShape(currentCornerRadius))
+                .then(
+                    if (collapseFraction > 0.02f) {
+                        Modifier.background(tokens.glassSurfaceElevated)
+                    } else {
+                        Modifier
                     }
                 )
-            }
-            .windowInsetsPadding(WindowInsets.safeDrawing),
-        contentAlignment = Alignment.Center
-    ) {
+                .pointerInput(onClose) {
+                    detectVerticalDragGestures(
+                        onDragStart = { isDraggingDown = true },
+                        onDragEnd = {
+                            isDraggingDown = false
+                            if (rawDragOffsetY >= dismissThresholdPx && onClose != null) {
+                                isCollapsingToPill = true
+                            } else {
+                                rawDragOffsetY = 0f
+                            }
+                        },
+                        onDragCancel = {
+                            isDraggingDown = false
+                            rawDragOffsetY = 0f
+                        },
+                        onVerticalDrag = { change, dragAmount ->
+                            if (dragAmount > 0f || rawDragOffsetY > 0f) {
+                                change.consume()
+                                rawDragOffsetY = (rawDragOffsetY + dragAmount).coerceAtLeast(0f)
+                            }
+                        }
+                    )
+                },
+            contentAlignment = Alignment.Center
+        ) {
+            if (collapseFraction >= 0.52f) {
+                MiniPlayerBar(
+                    playerState = playerState,
+                    onTogglePlayPause = { musicController.togglePlayPause() },
+                    onNext = { musicController.next() },
+                    onOpenMusic = { isCollapsingToPill = false; rawDragOffsetY = 0f },
+                    onDismiss = { triggerCollapse() },
+                    modifier = Modifier.fillMaxSize()
+                )
+            } else {
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
@@ -327,9 +353,6 @@ fun MusicScreen(
         ) {
             val isWideSplit = maxWidth >= 820.dp
             val compactArtSize = (maxHeight * 0.28f).coerceIn(156.dp, 240.dp)
-            val currentTrackEntity = remember(library.tracks, playerState.currentUri) {
-                library.tracks.find { it.uri == playerState.currentUri }
-            }
 
             Row(
                 modifier = Modifier.fillMaxSize(),
@@ -363,14 +386,14 @@ fun MusicScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         IconButton(
-                            onClick = { onClose?.invoke() },
+                            onClick = { triggerCollapse() },
                             modifier = Modifier
                                 .size(48.dp)
                                 .testTag("music_close_button")
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.KeyboardArrowDown,
-                                contentDescription = "Свернуть музыку",
+                                contentDescription = tr("Свернуть музыку", "Collapse music"),
                                 tint = tokens.textPrimary,
                                 modifier = Modifier.size(28.dp)
                             )
@@ -412,7 +435,7 @@ fun MusicScreen(
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.LibraryMusic,
-                                    contentDescription = "Медиатека и плейлисты",
+                                    contentDescription = tr("Медиатека и плейлисты", "Library & playlists"),
                                     tint = tokens.accent,
                                     modifier = Modifier.size(24.dp)
                                 )
@@ -432,7 +455,18 @@ fun MusicScreen(
                     verticalArrangement = Arrangement.Center
                 ) {
                     Box(
-                        modifier = Modifier.size(compactArtSize + 64.dp),
+                        modifier = Modifier
+                            .size(compactArtSize + 64.dp)
+                            .onGloballyPositioned { coords ->
+                                val vw = view.width.toFloat()
+                                val vh = view.height.toFloat()
+                                if (vw > 0f && vh > 0f) {
+                                    val bounds = coords.boundsInRoot()
+                                    val normX = (bounds.center.x / vw).coerceIn(0.05f, 0.95f)
+                                    val normY = (bounds.center.y / vh).coerceIn(0.05f, 0.95f)
+                                    onArtworkCenterChanged(Offset(normX, normY))
+                                }
+                            },
                         contentAlignment = Alignment.Center
                     ) {
                         // Smooth chaotic light radiating softly from center behind artwork
@@ -611,31 +645,6 @@ fun MusicScreen(
                                 trackHeight = 5.dp,
                                 modifier = Modifier.weight(1f)
                             )
-                            if (telegramBotConfigured && currentTrackEntity != null && onUploadTrackToTelegram != null) {
-                                val isSendingCurrent = uploadingTrackUris[currentTrackEntity.uri] == true
-                                IconButton(
-                                    onClick = { triggerTelegramUpload(currentTrackEntity) },
-                                    enabled = !isSendingCurrent,
-                                    modifier = Modifier
-                                        .size(38.dp)
-                                        .testTag("music_dock_upload_telegram_button")
-                                ) {
-                                    if (isSendingCurrent) {
-                                        CircularProgressIndicator(
-                                            modifier = Modifier.size(18.dp),
-                                            strokeWidth = 2.dp,
-                                            color = tokens.accent
-                                        )
-                                    } else {
-                                        Icon(
-                                            imageVector = Icons.AutoMirrored.Rounded.Send,
-                                            contentDescription = "Отправить трек в Telegram-канал",
-                                            tint = tokens.accent,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                    }
-                                }
-                            }
                             if (!isWideSplit) {
                                 Surface(
                                     shape = RoundedCornerShape(12.dp),
@@ -650,7 +659,7 @@ fun MusicScreen(
                                     ) {
                                         Icon(
                                             imageVector = Icons.Rounded.QueueMusic,
-                                            contentDescription = "Треки",
+                                            contentDescription = tr("Треки", "Tracks"),
                                             tint = tokens.accent,
                                             modifier = Modifier.size(16.dp)
                                         )
@@ -689,9 +698,9 @@ fun MusicScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Text("Медиатека", style = MaterialTheme.typography.titleLarge, color = tokens.textPrimary)
+                                    Text(tr("Медиатека", "Media Library"), style = MaterialTheme.typography.titleLarge, color = tokens.textPrimary)
                                     Text(
-                                        text = "${library.tracks.size} треков · плейлисты и отправка в Telegram",
+                                        text = tr("${library.tracks.size} треков · плейлисты и папки", "${library.tracks.size} tracks · playlists & folders"),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = tokens.textSecondary
                                     )
@@ -779,7 +788,6 @@ fun MusicScreen(
                         }
 
                         itemsIndexed(dexTracks, key = { _, t -> "dex_tr_${filterMode}_${t.uri}" }) { idx, track ->
-                            val isUploading = uploadingTrackUris[track.uri] == true
                             GlassCard(
                                 onClick = {
                                     when (filterMode) {
@@ -816,35 +824,18 @@ fun MusicScreen(
                                             overflow = TextOverflow.Ellipsis
                                         )
                                     }
-                                    if (telegramBotConfigured && onUploadTrackToTelegram != null) {
-                                        IconButton(
-                                            onClick = { triggerTelegramUpload(track) },
-                                            enabled = !isUploading,
-                                            modifier = Modifier.size(38.dp)
-                                        ) {
-                                            if (isUploading) {
-                                                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = tokens.accent)
-                                            } else {
-                                                Icon(
-                                                    imageVector = Icons.AutoMirrored.Rounded.Send,
-                                                    contentDescription = "Загрузить в Telegram",
-                                                    tint = tokens.accent
-                                                )
-                                            }
-                                        }
-                                    }
                                     if (filterMode == LibraryFilterMode.HIDDEN) {
                                         IconButton(onClick = { onUnhideTrack(track.uri) }, modifier = Modifier.size(38.dp)) {
-                                            Icon(Icons.Rounded.Visibility, contentDescription = "Вернуть", tint = tokens.accent)
+                                            Icon(Icons.Rounded.Visibility, contentDescription = tr("Вернуть", "Restore"), tint = tokens.accent)
                                         }
                                     } else {
                                         if (library.playlists.isNotEmpty()) {
                                             IconButton(onClick = { trackForPlaylistPicker = track }, modifier = Modifier.size(38.dp)) {
-                                                Icon(Icons.Rounded.PlaylistAdd, contentDescription = "В плейлист", tint = tokens.textSecondary)
+                                                Icon(Icons.Rounded.PlaylistAdd, contentDescription = tr("В плейлист", "Add to playlist"), tint = tokens.textSecondary)
                                             }
                                         }
                                         IconButton(onClick = { onHideTrack(track.uri) }, modifier = Modifier.size(38.dp)) {
-                                            Icon(Icons.Rounded.VisibilityOff, contentDescription = "Скрыть", tint = tokens.textMuted)
+                                            Icon(Icons.Rounded.VisibilityOff, contentDescription = tr("Скрыть", "Hide"), tint = tokens.textMuted)
                                         }
                                     }
                                 }
@@ -853,6 +844,8 @@ fun MusicScreen(
                     }
                 }
             }
+            }
+        }
             }
         }
     }
@@ -1112,7 +1105,7 @@ fun MusicScreen(
                                                 modifier = Modifier.fillMaxWidth(),
                                                 verticalAlignment = Alignment.CenterVertically
                                             ) {
-                                                Icon(Icons.Rounded.DragHandle, contentDescription = null, tint = tokens.textMuted, modifier = Modifier.size(18.dp))
+                                                 Icon(Icons.Rounded.DragHandle, contentDescription = null, tint = tokens.textMuted, modifier = Modifier.size(18.dp))
                                                 Spacer(modifier = Modifier.width(6.dp))
                                                 TrackArtworkThumb(artPath = track.artCachePath, sizeDp = 40)
                                                 Spacer(modifier = Modifier.width(10.dp))
@@ -1131,24 +1124,6 @@ fun MusicScreen(
                                                         maxLines = 1,
                                                         overflow = TextOverflow.Ellipsis
                                                     )
-                                                }
-                                                 if (telegramBotConfigured && onUploadTrackToTelegram != null) {
-                                                    val isUploadingPl = uploadingTrackUris[track.uri] == true
-                                                    IconButton(
-                                                        onClick = { triggerTelegramUpload(track) },
-                                                        enabled = !isUploadingPl,
-                                                        modifier = Modifier.size(36.dp)
-                                                    ) {
-                                                        if (isUploadingPl) {
-                                                            CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = tokens.accent)
-                                                        } else {
-                                                            Icon(
-                                                                imageVector = Icons.AutoMirrored.Rounded.Send,
-                                                                contentDescription = "Загрузить в Telegram",
-                                                                tint = tokens.accent
-                                                            )
-                                                        }
-                                                    }
                                                 }
                                                 if (index > 0) {
                                                     IconButton(onClick = { onMovePlaylistTrack(activePlaylist.id, index, index - 1) }, modifier = Modifier.size(36.dp)) {
@@ -1196,7 +1171,6 @@ fun MusicScreen(
                         } else {
                             itemsIndexed(filteredTracks, key = { _, t -> t.uri }) { _, track ->
                                 val realIndex = library.tracks.indexOfFirst { it.uri == track.uri }.coerceAtLeast(0)
-                                val isUploadingRow = uploadingTrackUris[track.uri] == true
                                 GlassCard(
                                     onClick = {
                                         onPlayAll(realIndex)
@@ -1226,25 +1200,6 @@ fun MusicScreen(
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis
                                             )
-                                        }
-                                        if (telegramBotConfigured && onUploadTrackToTelegram != null) {
-                                            IconButton(
-                                                onClick = { triggerTelegramUpload(track) },
-                                                enabled = !isUploadingRow,
-                                                modifier = Modifier
-                                                    .size(40.dp)
-                                                    .testTag("music_track_upload_telegram_button")
-                                            ) {
-                                                if (isUploadingRow) {
-                                                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = tokens.accent)
-                                                } else {
-                                                    Icon(
-                                                        imageVector = Icons.AutoMirrored.Rounded.Send,
-                                                        contentDescription = "Загрузить в Telegram",
-                                                        tint = tokens.accent
-                                                    )
-                                                }
-                                            }
                                         }
                                         if (library.playlists.isNotEmpty()) {
                                             IconButton(
@@ -1935,13 +1890,15 @@ fun MiniPlayerBar(
         contentPadding = PaddingValues(0.dp),
         modifier = modifier
             .fillMaxWidth()
+            .height(56.dp)
             .testTag("mini_player_bar")
     ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.fillMaxSize()) {
             Row(
                 modifier = Modifier
+                    .weight(1f)
                     .fillMaxWidth()
-                    .padding(horizontal = 10.dp, vertical = 5.dp),
+                    .padding(horizontal = 10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 TrackArtworkThumb(artPath = playerState.artPath, sizeDp = 32)
@@ -1965,7 +1922,7 @@ fun MiniPlayerBar(
                 IconButton(onClick = onTogglePlayPause, modifier = Modifier.size(34.dp)) {
                     Icon(
                         imageVector = if (playerState.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                        contentDescription = "Пауза / Воспроизведение",
+                        contentDescription = tr("Пауза / Воспроизведение", "Play / Pause"),
                         tint = tokens.accent,
                         modifier = Modifier.size(20.dp)
                     )
@@ -1973,7 +1930,7 @@ fun MiniPlayerBar(
                 IconButton(onClick = onNext, modifier = Modifier.size(34.dp)) {
                     Icon(
                         imageVector = Icons.Rounded.SkipNext,
-                        contentDescription = "Следующий трек",
+                        contentDescription = tr("Следующий трек", "Next track"),
                         tint = tokens.textPrimary,
                         modifier = Modifier.size(20.dp)
                     )
@@ -1986,7 +1943,7 @@ fun MiniPlayerBar(
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Close,
-                        contentDescription = "Скрыть плеер",
+                        contentDescription = tr("Скрыть плеер", "Hide player"),
                         tint = tokens.textMuted,
                         modifier = Modifier.size(16.dp)
                     )

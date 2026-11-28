@@ -5,9 +5,13 @@ import com.example.core.model.ArchiveTimelineItem
 import com.example.data.local.AppDatabase
 import com.example.data.local.AssetItemEntity
 import com.example.data.local.AudioTrackEntity
+import com.example.data.local.BadHabitEntity
+import com.example.data.local.BadHabitLogEntity
 import com.example.data.local.BookEntity
 import com.example.data.local.ChallengeDayEntity
 import com.example.data.local.ChallengeEntity
+import com.example.data.local.DailyActivityEntity
+import com.example.data.local.DailySleepEntity
 import com.example.data.local.FinanceTransactionEntity
 import com.example.data.local.FocusSessionEntity
 import com.example.data.local.HabitEntity
@@ -77,6 +81,10 @@ class CommandCenterRepository(private val db: AppDatabase) {
     val ideas: Flow<List<IdeaEntity>> = ideaDao.observeAll()
     val ideaCategories: Flow<List<IdeaCategoryEntity>> = ideaCategoryDao.observeAll()
     val weightEntries: Flow<List<WeightEntryEntity>> = healthDao.observeWeightEntries()
+    val badHabits: Flow<List<BadHabitEntity>> = healthDao.observeBadHabits()
+    val badHabitLogs: Flow<List<BadHabitLogEntity>> = healthDao.observeBadHabitLogs()
+    val dailyActivities: Flow<List<DailyActivityEntity>> = healthDao.observeDailyActivities()
+    val dailySleeps: Flow<List<DailySleepEntity>> = healthDao.observeDailySleeps()
     val knowledgeNotes: Flow<List<KnowledgeNoteEntity>> = knowledgeDao.observeAll()
     val books: Flow<List<BookEntity>> = libraryDao.observeBooks()
     val wishlist: Flow<List<WishlistItemEntity>> = libraryDao.observeWishlist()
@@ -211,9 +219,29 @@ class CommandCenterRepository(private val db: AppDatabase) {
         ideaDao.renameCategoryInIdeas(category.name, "Без категории")
     }
 
-    // Health (Weight tracking)
+    // Data / Health tracking
     suspend fun upsertWeightEntry(entry: WeightEntryEntity): Long = healthDao.upsertWeight(entry)
     suspend fun deleteWeightEntry(entry: WeightEntryEntity) = healthDao.deleteWeight(entry)
+
+    suspend fun upsertBadHabit(habit: BadHabitEntity): Long = healthDao.upsertBadHabit(habit)
+    suspend fun deleteBadHabit(habit: BadHabitEntity) = healthDao.deleteBadHabit(habit)
+    suspend fun setBadHabitDayStatus(habitId: Long, epochDay: Long, relapsed: Boolean, note: String = "") {
+        healthDao.upsertBadHabitLog(
+            BadHabitLogEntity(
+                habitId = habitId,
+                epochDay = epochDay,
+                relapsed = relapsed,
+                note = note
+            )
+        )
+    }
+    suspend fun clearBadHabitDayLog(habitId: Long, epochDay: Long) = healthDao.deleteBadHabitLog(habitId, epochDay)
+
+    suspend fun upsertDailyActivity(entry: DailyActivityEntity): Long = healthDao.upsertDailyActivity(entry)
+    suspend fun deleteDailyActivity(entry: DailyActivityEntity) = healthDao.deleteDailyActivity(entry)
+
+    suspend fun upsertDailySleep(entry: DailySleepEntity): Long = healthDao.upsertDailySleep(entry)
+    suspend fun deleteDailySleep(entry: DailySleepEntity) = healthDao.deleteDailySleep(entry)
 
     // Knowledge Base with [[Wikilinks]] & backlinks
     suspend fun upsertKnowledgeNote(note: KnowledgeNoteEntity): Long = knowledgeDao.upsert(note)

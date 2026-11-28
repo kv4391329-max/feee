@@ -87,6 +87,7 @@ class UserPreferencesRepository(private val context: Context) {
         val ATM_GRAPH_SPACE_PHYSICS = booleanPreferencesKey("atm_graph_space_physics")
         val ATM_WHAT_IF_ENABLED = booleanPreferencesKey("atm_what_if_enabled")
         val ATM_FORCE_DEX_MODE = booleanPreferencesKey("atm_force_dex_mode")
+        val ATM_LANGUAGE = stringPreferencesKey("atm_language")
 
         val AI_PROVIDER = stringPreferencesKey("ai_provider")
         val GEMINI_API_KEY = stringPreferencesKey("gemini_api_key")
@@ -117,7 +118,7 @@ class UserPreferencesRepository(private val context: Context) {
 
     val profileFlow: Flow<UserProfile> = context.dataStore.data.map { p ->
         UserProfile(
-            name = p[Keys.PROFILE_NAME] ?: "Вова",
+            name = p[Keys.PROFILE_NAME] ?: "",
             weightKg = p[Keys.PROFILE_WEIGHT] ?: "",
             targetWeightKg = p[Keys.PROFILE_TARGET_WEIGHT] ?: "",
             heightCm = p[Keys.PROFILE_HEIGHT] ?: "",
@@ -171,9 +172,10 @@ class UserPreferencesRepository(private val context: Context) {
             focusGradientSpeed = (p[Keys.ATM_FOCUS_GRADIENT_SPEED] ?: 0.65f).coerceIn(0.1f, 2.5f),
             focusAmoledBlack = p[Keys.ATM_FOCUS_AMOLED] ?: true,
             focusBgImageUri = p[Keys.ATM_FOCUS_BG_IMAGE_URI],
-            graphSpacePhysicsEnabled = p[Keys.ATM_GRAPH_SPACE_PHYSICS] ?: true,
-            whatIfEnabled = p[Keys.ATM_WHAT_IF_ENABLED] ?: true,
-            forceDeXMode = p[Keys.ATM_FORCE_DEX_MODE] ?: false
+            graphSpacePhysicsEnabled = p[Keys.ATM_GRAPH_SPACE_PHYSICS] ?: false,
+            whatIfEnabled = p[Keys.ATM_WHAT_IF_ENABLED] ?: false,
+            forceDeXMode = p[Keys.ATM_FORCE_DEX_MODE] ?: false,
+            appLanguage = p[Keys.ATM_LANGUAGE] ?: "ru"
         )
     }
 
@@ -186,7 +188,9 @@ class UserPreferencesRepository(private val context: Context) {
     }
 
     val geminiModelFlow: Flow<String> = context.dataStore.data.map { p ->
-        p[Keys.GEMINI_MODEL] ?: "gemini-2.5-flash"
+        (p[Keys.GEMINI_MODEL] ?: "gemini-2.5-flash").let {
+            if (it == "gemini-3.5-flash-lite") "gemini-2.5-flash" else it
+        }
     }
 
     val openAiApiKeyFlow: Flow<String> = context.dataStore.data.map { p ->
@@ -372,6 +376,7 @@ class UserPreferencesRepository(private val context: Context) {
             p[Keys.ATM_GRAPH_SPACE_PHYSICS] = config.graphSpacePhysicsEnabled
             p[Keys.ATM_WHAT_IF_ENABLED] = config.whatIfEnabled
             p[Keys.ATM_FORCE_DEX_MODE] = config.forceDeXMode
+            p[Keys.ATM_LANGUAGE] = if (config.appLanguage == "en") "en" else "ru"
         }
     }
 
@@ -489,7 +494,7 @@ class UserPreferencesRepository(private val context: Context) {
     suspend fun getSnapshotForExport(): Map<String, Any?> {
         val p = context.dataStore.data.first()
         return mapOf(
-            "profile_name" to (p[Keys.PROFILE_NAME] ?: "Вова"),
+            "profile_name" to (p[Keys.PROFILE_NAME] ?: ""),
             "profile_weight" to (p[Keys.PROFILE_WEIGHT] ?: ""),
             "profile_target_weight" to (p[Keys.PROFILE_TARGET_WEIGHT] ?: ""),
             "profile_height" to (p[Keys.PROFILE_HEIGHT] ?: ""),
@@ -533,9 +538,10 @@ class UserPreferencesRepository(private val context: Context) {
             "atm_focus_gradient_speed" to (p[Keys.ATM_FOCUS_GRADIENT_SPEED] ?: 0.65f),
             "atm_focus_amoled" to (p[Keys.ATM_FOCUS_AMOLED] ?: true),
             "atm_focus_bg_image_uri" to p[Keys.ATM_FOCUS_BG_IMAGE_URI],
-            "atm_graph_space_physics" to (p[Keys.ATM_GRAPH_SPACE_PHYSICS] ?: true),
-            "atm_what_if_enabled" to (p[Keys.ATM_WHAT_IF_ENABLED] ?: true),
+            "atm_graph_space_physics" to (p[Keys.ATM_GRAPH_SPACE_PHYSICS] ?: false),
+            "atm_what_if_enabled" to (p[Keys.ATM_WHAT_IF_ENABLED] ?: false),
             "atm_force_dex_mode" to (p[Keys.ATM_FORCE_DEX_MODE] ?: false),
+            "atm_language" to (p[Keys.ATM_LANGUAGE] ?: "ru"),
             "ai_provider" to (p[Keys.AI_PROVIDER] ?: "GEMINI"),
             "gemini_model" to (p[Keys.GEMINI_MODEL] ?: "gemini-2.5-flash"),
             "openai_model" to (p[Keys.OPENAI_MODEL] ?: "gpt-4o-mini"),

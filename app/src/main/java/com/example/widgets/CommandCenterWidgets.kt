@@ -60,7 +60,7 @@ class FocusWidget : GlanceAppWidget() {
         provideContent {
             val compact = isCompactHeight()
             GlanceGlassBox(config = cfg, onClick = widgetDeepLinkAction(context, "enter_focus")) {
-                WidgetCaption("FOCUS СЕГОДНЯ", preset.accent)
+                WidgetCaption("ФОКУС СЕГОДНЯ", preset.accent)
                 Spacer(GlanceModifier.height(4.dp))
                 Text(
                     text = "$todayMin мин",
@@ -113,7 +113,7 @@ class QuickIdeaWidget : GlanceAppWidget() {
                 config = cfg,
                 onClick = quickCaptureAction(context, QuickCaptureActivity.MODE_IDEA)
             ) {
-                WidgetCaption("MY TIMELINE", preset.accent)
+                WidgetCaption("ХРОНОЛОГИЯ", preset.accent)
                 Spacer(GlanceModifier.height(4.dp))
                 WidgetTitle("Быстрое событие")
                 if (!isCompactHeight()) {
@@ -398,7 +398,7 @@ class DailyThoughtWidget : GlanceAppWidget() {
 
         provideContent {
             GlanceGlassBox(config = cfg, onClick = widgetDeepLinkAction(context, "home")) {
-                WidgetCaption("DAILY THOUGHT · $dateText", preset.accent)
+                WidgetCaption("МЫСЛЬ ДНЯ · $dateText", preset.accent)
                 Spacer(GlanceModifier.height(6.dp))
                 WidgetBody(
                     text = thought,

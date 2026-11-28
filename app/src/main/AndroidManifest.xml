@@ -94,12 +94,12 @@
         </receiver>
 
         <!-- 9 Glance AppWidgets -->
-        <receiver android:name=".widgets.FocusWidgetReceiver" android:exported="true" android:label="MC · Focus">
+        <receiver android:name=".widgets.FocusWidgetReceiver" android:exported="true" android:label="MC · Фокус">
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_focus_info" />
         </receiver>
 
-        <receiver android:name=".widgets.QuickIdeaWidgetReceiver" android:exported="true" android:label="MC · My Timeline">
+        <receiver android:name=".widgets.QuickIdeaWidgetReceiver" android:exported="true" android:label="MC · Хронология">
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_idea_info" />
         </receiver>
@@ -129,7 +129,7 @@
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_expense_info" />
         </receiver>
 
-        <receiver android:name=".widgets.DailyThoughtWidgetReceiver" android:exported="true" android:label="MC · Daily Thought">
+        <receiver android:name=".widgets.DailyThoughtWidgetReceiver" android:exported="true" android:label="MC · Мысль дня">
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_thought_info" />
         </receiver>

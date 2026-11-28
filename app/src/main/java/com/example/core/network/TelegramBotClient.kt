@@ -28,7 +28,7 @@ object TelegramBotClient {
             .build()
     }
 
-    private const val MAX_BOT_UPLOAD_BYTES = 49L * 1024L * 1024L
+    private const val MAX_BOT_UPLOAD_BYTES = 48_000_000L
 
     fun resolveChatId(rawChatId: String, fallbackChannel: String): String {
         val primary = rawChatId.trim().ifBlank { fallbackChannel.trim() }
@@ -182,27 +182,61 @@ object TelegramBotClient {
                 "Аудиофайл недоступен для отправки"
             }
             require(audioFile.length() <= MAX_BOT_UPLOAD_BYTES) {
-                "Аудиофайл превышает 50 МБ (лимит Telegram Bot API)"
+                "Аудиофайл превышает 48 МБ (лимит Telegram Bot API)"
             }
             val mediaType = audioMimeForFile(audioFile).toMediaType()
             val safeTitle = title.ifBlank { audioFile.nameWithoutExtension }.take(128)
-            val safePerformer = performer.ifBlank { "Неизвестный исполнитель" }.take(128)
-            val multipart = MultipartBody.Builder()
-                .setType(MultipartBody.FORM)
-                .addFormDataPart("chat_id", chatId)
-                .addFormDataPart("title", safeTitle)
-                .addFormDataPart("performer", safePerformer)
-                .apply {
-                    val cleanCap = caption.trim().take(1020)
-                    if (cleanCap.isNotBlank()) addFormDataPart("caption", cleanCap)
+            val cleanPerformer = performer.trim().takeUnless {
+                it.isEmpty() || it == "<unknown>" || it.equals("unknown", ignoreCase = true)
+            }?.take(128)
+            val safeCap = caption.trim().take(1020)
+
+            val ext = audioFile.extension.lowercase()
+            val preferDocumentFirst = ext !in setOf("mp3", "m4a")
+            var sentViaAudio = false
+            var audioErr: Throwable? = null
+
+            if (!preferDocumentFirst) {
+                val multipart = MultipartBody.Builder()
+                    .setType(MultipartBody.FORM)
+                    .addFormDataPart("chat_id", chatId)
+                    .addFormDataPart("title", safeTitle)
+                    .apply {
+                        if (cleanPerformer != null) addFormDataPart("performer", cleanPerformer)
+                        if (safeCap.isNotBlank()) addFormDataPart("caption", safeCap)
+                    }
+                    .addFormDataPart("audio", audioFile.name, audioFile.asRequestBody(mediaType))
+                    .build()
+                val request = Request.Builder()
+                    .url("https://api.telegram.org/bot$token/sendAudio")
+                    .post(multipart)
+                    .build()
+                val res = runCatching { executeTelegramRequest(request) }
+                if (res.isSuccess) {
+                    sentViaAudio = true
+                } else {
+                    audioErr = res.exceptionOrNull()
                 }
-                .addFormDataPart("audio", audioFile.name, audioFile.asRequestBody(mediaType))
-                .build()
-            val request = Request.Builder()
-                .url("https://api.telegram.org/bot$token/sendAudio")
-                .post(multipart)
-                .build()
-            executeTelegramRequest(request)
+            }
+
+            if (!sentViaAudio) {
+                val docMultipart = MultipartBody.Builder()
+                    .setType(MultipartBody.FORM)
+                    .addFormDataPart("chat_id", chatId)
+                    .apply {
+                        if (safeCap.isNotBlank()) addFormDataPart("caption", safeCap)
+                    }
+                    .addFormDataPart("document", audioFile.name, audioFile.asRequestBody(mediaType))
+                    .build()
+                val docRequest = Request.Builder()
+                    .url("https://api.telegram.org/bot$token/sendDocument")
+                    .post(docMultipart)
+                    .build()
+                val docRes = runCatching { executeTelegramRequest(docRequest) }
+                if (docRes.isFailure) {
+                    throw (audioErr ?: docRes.exceptionOrNull() ?: IllegalStateException("Ошибка загрузки аудио в Telegram"))
+                }
+            }
             "Трек «$safeTitle» загружен в Telegram-канал"
         }
     }

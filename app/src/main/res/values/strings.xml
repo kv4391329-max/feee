@@ -2,12 +2,12 @@
     <string name="app_name">Main Character</string>
     <string name="shortcut_focus_short">В фокус</string>
     <string name="shortcut_focus_long">Войти в фокус</string>
-    <string name="shortcut_idea_short">В Timeline</string>
+    <string name="shortcut_idea_short">Хронология</string>
     <string name="shortcut_idea_long">Записать событие</string>
     <string name="shortcut_expense_short">Расход</string>
     <string name="shortcut_expense_long">Добавить расход</string>
     <string name="widget_focus_desc">Время фокуса за сегодня и быстрый вход</string>
-    <string name="widget_idea_desc">Мгновенная запись события в My Timeline</string>
+    <string name="widget_idea_desc">Мгновенная запись события в Хронологию</string>
     <string name="widget_habits_desc">Привычки на сегодня с быстрой отметкой</string>
     <string name="widget_challenge_desc">Активный вызов дня и отметка</string>
     <string name="widget_player_desc">Управление музыкой с рабочего стола</string>

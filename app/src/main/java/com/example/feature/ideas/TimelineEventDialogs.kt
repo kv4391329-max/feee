@@ -73,6 +73,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.example.core.designsystem.tr
 import coil.compose.AsyncImage
 import com.example.core.designsystem.GlassButton
 import com.example.core.designsystem.GlassChip
@@ -670,7 +671,7 @@ fun TimelineCategoriesDialog(
         modifier = Modifier
             .fillMaxWidth(0.92f)
             .widthIn(max = 600.dp),
-        title = { Text("Категории My Timeline") },
+        title = { Text(tr("Категории Хронологии", "Timeline categories")) },
         text = {
             Column(
                 modifier = Modifier
