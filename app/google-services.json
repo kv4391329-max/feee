@@ -1,47 +1,77 @@
-{
-  "project_info": {
-    "project_number": "456626892841",
-    "project_id": "gen-lang-client-0796456727",
-    "storage_bucket": "gen-lang-client-0796456727.firebasestorage.app"
-  },
-  "client": [
-    {
-      "client_info": {
-        "mobilesdk_app_id": "1:456626892841:android:023011529c12d585ccec38",
-        "android_client_info": {
-          "package_name": "com.aistudio.maincharacter.kxmpzq"
-        }
-      },
-      "oauth_client": [
-        {
-          "client_id": "456626892841-j9cmqui3uid7lftlbkfd4g091rss2tsi.apps.googleusercontent.com",
-          "client_type": 1,
-          "android_info": {
-            "package_name": "com.aistudio.maincharacter.kxmpzq",
-            "certificate_hash": "9d20fd455c7729ceb73f86e219d623958f7066d5"
+Понимаю, это бесит. Файл в вашем архиве есть, но в репозиторий он не попал (скорее всего, не загрузился при заливке). Проще всего вшить его прямо в workflow как запасной вариант, чтобы он создавался сам, если его нет в репозитории.
+
+      - name: Prepare google-services.json
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+          GOOGLE_SERVICES_JSON_B64: ${{ secrets.GOOGLE_SERVICES_JSON_B64 }}
+        run: |
+          if [ -n "$GOOGLE_SERVICES_JSON" ]; then
+            echo "Using GitHub secret GOOGLE_SERVICES_JSON"
+            printf '%s' "$GOOGLE_SERVICES_JSON" > app/google-services.json
+          elif [ -n "$GOOGLE_SERVICES_JSON_B64" ]; then
+            echo "Using GitHub secret GOOGLE_SERVICES_JSON_B64"
+            printf '%s' "$GOOGLE_SERVICES_JSON_B64" | tr -d '[:space:]' | base64 -d > app/google-services.json
+          elif [ -f app/google-services.json ]; then
+            echo "Using app/google-services.json from repository"
+          else
+            echo "::warning::app/google-services.json не найден в репозитории и в secrets. Создаю встроенную копию."
+            mkdir -p app
+            cat > app/google-services.json <<'EOF'
+          {
+            "project_info": {
+              "project_number": "456626892841",
+              "project_id": "gen-lang-client-0796456727",
+              "storage_bucket": "gen-lang-client-0796456727.firebasestorage.app"
+            },
+            "client": [
+              {
+                "client_info": {
+                  "mobilesdk_app_id": "1:456626892841:android:023011529c12d585ccec38",
+                  "android_client_info": {
+                    "package_name": "com.aistudio.maincharacter.kxmpzq"
+                  }
+                },
+                "oauth_client": [
+                  {
+                    "client_id": "456626892841-j9cmqui3uid7lftlbkfd4g091rss2tsi.apps.googleusercontent.com",
+                    "client_type": 1,
+                    "android_info": {
+                      "package_name": "com.aistudio.maincharacter.kxmpzq",
+                      "certificate_hash": "9d20fd455c7729ceb73f86e219d623958f7066d5"
+                    }
+                  },
+                  {
+                    "client_id": "456626892841-9ig5nfb36ap6o5riup4i5lq2l4nab0j7.apps.googleusercontent.com",
+                    "client_type": 3
+                  }
+                ],
+                "api_key": [
+                  {
+                    "current_key": "AIzaSyCib02A_99NvFrf6PFNv1gGyozA-0KqmLM"
+                  }
+                ],
+                "services": {
+                  "appinvite_service": {
+                    "other_platform_oauth_client": [
+                      {
+                        "client_id": "456626892841-9ig5nfb36ap6o5riup4i5lq2l4nab0j7.apps.googleusercontent.com",
+                        "client_type": 3
+                      }
+                    ]
+                  }
+                }
+              }
+            ],
+            "configuration_version": "1"
           }
-        },
-        {
-          "client_id": "456626892841-9ig5nfb36ap6o5riup4i5lq2l4nab0j7.apps.googleusercontent.com",
-          "client_type": 3
-        }
-      ],
-      "api_key": [
-        {
-          "current_key": "AIzaSyCib02A_99NvFrf6PFNv1gGyozA-0KqmLM"
-        }
-      ],
-      "services": {
-        "appinvite_service": {
-          "other_platform_oauth_client": [
-            {
-              "client_id": "456626892841-9ig5nfb36ap6o5riup4i5lq2l4nab0j7.apps.googleusercontent.com",
-              "client_type": 3
-            }
-          ]
-        }
-      }
-    }
-  ],
-  "configuration_version": "1"
-}
+          EOF
+          fi
+          if ! python3 -c "import json; json.load(open('app/google-services.json'))"; then
+            echo "::error::app/google-services.json — невалидный JSON."
+            exit 1
+          fi
+          if ! grep -Eq '"client_type"[[:space:]]*:[[:space:]]*3' app/google-services.json; then
+            echo "::error::В app/google-services.json нет OAuth Web Client (client_type: 3)."
+            exit 1
+          fi
+
