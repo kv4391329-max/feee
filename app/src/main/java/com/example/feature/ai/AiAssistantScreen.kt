@@ -104,24 +104,6 @@ fun AiAssistantScreen(
     var showContextPreview by remember { mutableStateOf(false) }
     var showSettingsDialog by remember { mutableStateOf(false) }
 
-    val quickPrompts = remember(lang) {
-        if (lang == "en") {
-            listOf(
-                "Review my current goals and what to do today",
-                "Analyze my finances and expenses for this month",
-                "Which reminders and projects are urgent right now?",
-                "How can I improve my focus and reach my target faster?"
-            )
-        } else {
-            listOf(
-                "Разбери мои текущие цели и что делать сегодня",
-                "Проанализируй мои финансы и расходы за месяц",
-                "Какие напоминания и проекты сейчас горят?",
-                "Как улучшить фокус и дойти до цели быстрее?"
-            )
-        }
-    }
-
     LaunchedEffect(messages.size, generationState) {
         val targetIndex = (messages.size + if (generationState is AiGenerationState.Streaming) 1 else 0)
             .coerceAtLeast(0)
@@ -357,19 +339,6 @@ fun AiAssistantScreen(
                             maxBubbleWidth = maxBubbleWidth
                         )
                     }
-                }
-            }
-
-            // Quick prompts
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(quickPrompts) { qp ->
-                    GlassChip(
-                        label = qp,
-                        selected = false,
-                        onClick = {
-                            if (!isStreaming) onSendPrompt(qp)
-                        }
-                    )
                 }
             }
 

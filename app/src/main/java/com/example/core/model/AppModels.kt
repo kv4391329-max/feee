@@ -49,8 +49,14 @@ data class NotificationSettings(
     val enabled: Boolean = false,
     val reminderHour: Int = 9,
     val reminderMinute: Int = 0,
+    val quietHoursEnabled: Boolean = true,
     val quietStartHour: Int = 23,
+    val quietStartMinute: Int = 0,
     val quietEndHour: Int = 7,
+    val quietEndMinute: Int = 0,
+    val vibrateEnabled: Boolean = true,
+    val highPriorityEnabled: Boolean = true,
+    val taskRemindersEnabled: Boolean = true,
     val soundUri: String? = null
 )
 
@@ -59,7 +65,8 @@ data class FocusSettings(
     val dailyGoalMinutes: Int = 90,
     val stopOnMinimize: Boolean = true,
     val gradientBrightness: Float = 0.15f,
-    val focusFlashBoostPercent: Int = 50
+    val focusFlashBoostPercent: Int = 50,
+    val doNotDisturbInFocus: Boolean = false
 )
 
 enum class AiProviderMode(val id: String, val label: String) {

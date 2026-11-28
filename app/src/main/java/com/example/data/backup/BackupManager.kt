@@ -619,7 +619,8 @@ class BackupManager(
                     dailyGoalMinutes = p.optInt("focus_daily_goal_min", 90),
                     stopOnMinimize = p.optBoolean("focus_stop_on_minimize", true),
                     gradientBrightness = p.optDouble("focus_gradient_brightness", 0.15).toFloat().coerceIn(0.05f, 1.0f),
-                    focusFlashBoostPercent = p.optInt("focus_flash_boost_percent", 50).coerceIn(0, 200)
+                    focusFlashBoostPercent = p.optInt("focus_flash_boost_percent", 50).coerceIn(0, 200),
+                    doNotDisturbInFocus = p.optBoolean("focus_dnd_in_focus", false)
                 )
             )
             prefs.updateAtmosphere(
@@ -683,10 +684,16 @@ class BackupManager(
             if (p.has("notif_enabled")) {
                 val restoredNotif = NotificationSettings(
                     enabled = p.optBoolean("notif_enabled", false),
-                    reminderHour = p.optInt("notif_hour", 9),
-                    reminderMinute = p.optInt("notif_minute", 0),
-                    quietStartHour = p.optInt("notif_quiet_start", 23),
-                    quietEndHour = p.optInt("notif_quiet_end", 7),
+                    reminderHour = p.optInt("notif_hour", 9).coerceIn(0, 23),
+                    reminderMinute = p.optInt("notif_minute", 0).coerceIn(0, 59),
+                    quietHoursEnabled = p.optBoolean("notif_quiet_enabled", true),
+                    quietStartHour = p.optInt("notif_quiet_start", 23).coerceIn(0, 23),
+                    quietStartMinute = p.optInt("notif_quiet_start_minute", 0).coerceIn(0, 59),
+                    quietEndHour = p.optInt("notif_quiet_end", 7).coerceIn(0, 23),
+                    quietEndMinute = p.optInt("notif_quiet_end_minute", 0).coerceIn(0, 59),
+                    vibrateEnabled = p.optBoolean("notif_vibrate", true),
+                    highPriorityEnabled = p.optBoolean("notif_high_priority", true),
+                    taskRemindersEnabled = p.optBoolean("notif_task_reminders", true),
                     soundUri = if (p.isNull("notif_sound_uri")) null else p.optString("notif_sound_uri").ifBlank { null }
                 )
                 prefs.updateNotifications(restoredNotif)

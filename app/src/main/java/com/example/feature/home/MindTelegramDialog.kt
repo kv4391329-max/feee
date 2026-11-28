@@ -30,6 +30,7 @@ import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.AddPhotoAlternate
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Place
 import androidx.compose.material.icons.rounded.PlayCircleOutline
 import androidx.compose.material.icons.rounded.Settings
@@ -66,9 +67,11 @@ import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.example.core.designsystem.GlassChip
 import com.example.core.designsystem.LocalMcTheme
+import com.example.core.designsystem.McIcons
 import com.example.core.designsystem.MonoTabularFontFamily
 import com.example.core.designsystem.tr
 import com.example.data.local.LocalMediaStorage
+import com.example.data.local.MediaKind
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
@@ -288,16 +291,26 @@ fun MindTelegramDialog(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "Фото / Видео (${selectedMedia.size}/10)",
+                        text = "Медиа и файлы (${selectedMedia.size}/10)",
                         style = MaterialTheme.typography.labelLarge,
                         color = tokens.textPrimary
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         GlassChip(
-                            label = if (selectedMedia.isEmpty()) "+ Выбрать" else "+ Ещё",
+                            label = if (selectedMedia.isEmpty()) "+ Медиа" else "+ Ещё",
                             selected = true,
                             onClick = { if (!isSubmitting) launchMediaPicker() },
                             modifier = Modifier.testTag("mind_tg_pick_media_button")
+                        )
+                        GlassChip(
+                            label = "Аудио",
+                            selected = false,
+                            onClick = {
+                                if (!isSubmitting) {
+                                    runCatching { fallbackContentLauncher.launch("audio/*") }
+                                }
+                            },
+                            modifier = Modifier.testTag("mind_tg_pick_audio_button")
                         )
                         GlassChip(
                             label = "Файл",
@@ -306,7 +319,8 @@ fun MindTelegramDialog(
                                 if (!isSubmitting) {
                                     runCatching { fallbackContentLauncher.launch("*/*") }
                                 }
-                            }
+                            },
+                            modifier = Modifier.testTag("mind_tg_pick_file_button")
                         )
                     }
                 }
@@ -332,7 +346,7 @@ fun MindTelegramDialog(
                                 tint = tokens.accent
                             )
                             Text(
-                                text = "Выберите фото или видео — бот опубликует пост и сохранит копию на телефоне",
+                                text = "Выберите фото, видео, музыку или файлы — бот опубликует пост и сохранит копию локально",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = tokens.textSecondary
                             )
@@ -344,48 +358,107 @@ fun MindTelegramDialog(
                         contentPadding = PaddingValues(vertical = 2.dp)
                     ) {
                         itemsIndexed(selectedMedia, key = { idx, uri -> "${idx}_$uri" }) { idx, uri ->
-                            val isVideo = remember(uri) { LocalMediaStorage.isVideoUri(context, uri) }
+                            val mediaKind = remember(uri) { LocalMediaStorage.detectUriMediaKind(context, uri) }
+                            val fileName = remember(uri) {
+                                LocalMediaStorage.queryUriDisplayName(context, uri)
+                                    ?: uri.lastPathSegment
+                                    ?: "Файл ${idx + 1}"
+                            }
                             Box(
                                 modifier = Modifier
-                                    .size(88.dp)
+                                    .size(92.dp)
                                     .clip(RoundedCornerShape(14.dp))
                                     .background(tokens.cardSurfaceElevated)
                             ) {
-                                AsyncImage(
-                                    model = uri,
-                                    contentDescription = if (isVideo) "Видео ${idx + 1}" else "Фото ${idx + 1}",
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier.fillMaxSize()
-                                )
-                                if (isVideo) {
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxSize()
-                                            .background(Color.Black.copy(alpha = 0.35f)),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.PlayCircleOutline,
-                                            contentDescription = "Видео",
-                                            tint = Color.White,
-                                            modifier = Modifier.size(32.dp)
-                                        )
-                                    }
-                                    Surface(
-                                        shape = RoundedCornerShape(6.dp),
-                                        color = Color.Black.copy(alpha = 0.7f),
-                                        modifier = Modifier
-                                            .align(Alignment.BottomStart)
-                                            .padding(4.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Videocam,
-                                            contentDescription = null,
-                                            tint = Color.White,
+                                when (mediaKind) {
+                                    MediaKind.AUDIO -> {
+                                        Column(
                                             modifier = Modifier
-                                                .padding(horizontal = 4.dp, vertical = 2.dp)
-                                                .size(12.dp)
+                                                .fillMaxSize()
+                                                .background(tokens.accent.copy(alpha = 0.14f))
+                                                .padding(8.dp),
+                                            verticalArrangement = Arrangement.Center,
+                                            horizontalAlignment = Alignment.CenterHorizontally
+                                        ) {
+                                            Icon(
+                                                imageVector = McIcons.Music,
+                                                contentDescription = "Аудио $fileName",
+                                                tint = tokens.accent,
+                                                modifier = Modifier.size(28.dp)
+                                            )
+                                            Spacer(modifier = Modifier.size(4.dp))
+                                            Text(
+                                                text = fileName,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = tokens.textPrimary,
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
+                                    MediaKind.DOCUMENT -> {
+                                        Column(
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .background(tokens.cardSurface)
+                                                .padding(8.dp),
+                                            verticalArrangement = Arrangement.Center,
+                                            horizontalAlignment = Alignment.CenterHorizontally
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Description,
+                                                contentDescription = "Файл $fileName",
+                                                tint = tokens.textSecondary,
+                                                modifier = Modifier.size(26.dp)
+                                            )
+                                            Spacer(modifier = Modifier.size(4.dp))
+                                            Text(
+                                                text = fileName,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = tokens.textPrimary,
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
+                                    MediaKind.VIDEO, MediaKind.IMAGE -> {
+                                        AsyncImage(
+                                            model = uri,
+                                            contentDescription = if (mediaKind == MediaKind.VIDEO) "Видео ${idx + 1}" else "Фото ${idx + 1}",
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier.fillMaxSize()
                                         )
+                                        if (mediaKind == MediaKind.VIDEO) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .fillMaxSize()
+                                                    .background(Color.Black.copy(alpha = 0.35f)),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.PlayCircleOutline,
+                                                    contentDescription = "Видео",
+                                                    tint = Color.White,
+                                                    modifier = Modifier.size(32.dp)
+                                                )
+                                            }
+                                            Surface(
+                                                shape = RoundedCornerShape(6.dp),
+                                                color = Color.Black.copy(alpha = 0.7f),
+                                                modifier = Modifier
+                                                    .align(Alignment.BottomStart)
+                                                    .padding(4.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.Videocam,
+                                                    contentDescription = null,
+                                                    tint = Color.White,
+                                                    modifier = Modifier
+                                                        .padding(horizontal = 4.dp, vertical = 2.dp)
+                                                        .size(12.dp)
+                                                )
+                                            }
+                                        }
                                     }
                                 }
                                 if (!isSubmitting) {

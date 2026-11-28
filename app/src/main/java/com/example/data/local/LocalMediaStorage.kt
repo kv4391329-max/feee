@@ -8,6 +8,7 @@ import android.graphics.Matrix
 import android.media.ExifInterface
 import android.net.Uri
 import android.os.Build
+import android.provider.OpenableColumns
 import android.webkit.MimeTypeMap
 import androidx.core.content.FileProvider
 import org.json.JSONArray
@@ -16,26 +17,99 @@ import java.io.FileOutputStream
 import java.util.UUID
 import kotlin.math.roundToInt
 
+enum class MediaKind {
+    IMAGE,
+    VIDEO,
+    AUDIO,
+    DOCUMENT
+}
+
 object LocalMediaStorage {
 
     private const val DIR_TIMELINE = "timeline_photos"
     private const val DIR_LEGACY_IDEAS = "idea_images"
     private const val DIR_BACKGROUNDS = "backgrounds"
 
+    private val IMAGE_EXTENSIONS = setOf("jpg", "jpeg", "png", "webp", "gif", "heic", "heif", "bmp")
     private val VIDEO_EXTENSIONS = setOf("mp4", "mov", "webm", "mkv", "3gp", "m4v", "avi")
+    private val AUDIO_EXTENSIONS = setOf("mp3", "m4a", "aac", "ogg", "opus", "wav", "flac", "amr", "wma")
 
-    fun isVideoRef(storedRef: String?): Boolean {
+    fun detectRefMediaKind(storedRef: String?): MediaKind {
         val clean = storedRef?.trim()?.substringBefore('?')?.substringBefore('#').orEmpty()
-        if (clean.isEmpty()) return false
+        if (clean.isEmpty()) return MediaKind.IMAGE
         val ext = clean.substringAfterLast('.', "").lowercase()
-        return ext in VIDEO_EXTENSIONS
+        val baseName = clean.substringAfterLast('/').lowercase()
+        return when {
+            ext in VIDEO_EXTENSIONS || baseName.startsWith("vid_") || baseName.startsWith("tl_vid_") -> MediaKind.VIDEO
+            ext in AUDIO_EXTENSIONS || baseName.startsWith("aud_") || baseName.startsWith("tl_aud_") -> MediaKind.AUDIO
+            ext in IMAGE_EXTENSIONS -> MediaKind.IMAGE
+            baseName.startsWith("doc_") || baseName.startsWith("tl_doc_") -> MediaKind.DOCUMENT
+            ext.isEmpty() -> MediaKind.IMAGE
+            else -> MediaKind.DOCUMENT
+        }
     }
 
-    fun isVideoUri(context: Context, uri: Uri): Boolean {
-        val mime = runCatching { context.contentResolver.getType(uri) }.getOrNull().orEmpty()
-        if (mime.startsWith("video/", ignoreCase = true)) return true
-        if (mime.startsWith("image/", ignoreCase = true)) return false
-        return isVideoRef(uri.toString())
+    fun isVideoRef(storedRef: String?): Boolean = detectRefMediaKind(storedRef) == MediaKind.VIDEO
+
+    fun isAudioRef(storedRef: String?): Boolean = detectRefMediaKind(storedRef) == MediaKind.AUDIO
+
+    fun isDocumentRef(storedRef: String?): Boolean = detectRefMediaKind(storedRef) == MediaKind.DOCUMENT
+
+    fun isImageRef(storedRef: String?): Boolean = detectRefMediaKind(storedRef) == MediaKind.IMAGE
+
+    fun queryUriDisplayName(context: Context, uri: Uri): String? {
+        return runCatching {
+            context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                if (c.moveToFirst()) c.getString(0)?.takeIf { it.isNotBlank() } else null
+            }
+        }.getOrNull()
+    }
+
+    fun detectUriMediaKind(context: Context, uri: Uri): MediaKind {
+        val mime = runCatching { context.contentResolver.getType(uri) }.getOrNull().orEmpty().lowercase()
+        when {
+            mime.startsWith("video/") -> return MediaKind.VIDEO
+            mime.startsWith("audio/") -> return MediaKind.AUDIO
+            mime.startsWith("image/") -> return MediaKind.IMAGE
+        }
+        val displayName = queryUriDisplayName(context, uri)
+        val ext = (displayName ?: uri.lastPathSegment ?: uri.toString())
+            .substringBefore('?')
+            .substringBefore('#')
+            .substringAfterLast('.', "")
+            .lowercase()
+        return when {
+            ext in VIDEO_EXTENSIONS -> MediaKind.VIDEO
+            ext in AUDIO_EXTENSIONS -> MediaKind.AUDIO
+            ext in IMAGE_EXTENSIONS -> MediaKind.IMAGE
+            mime.isNotBlank() -> MediaKind.DOCUMENT
+            ext.isNotBlank() -> MediaKind.DOCUMENT
+            else -> MediaKind.IMAGE
+        }
+    }
+
+    fun isVideoUri(context: Context, uri: Uri): Boolean =
+        detectUriMediaKind(context, uri) == MediaKind.VIDEO
+
+    fun isAudioUri(context: Context, uri: Uri): Boolean =
+        detectUriMediaKind(context, uri) == MediaKind.AUDIO
+
+    fun displayNameForRef(storedRef: String?): String {
+        val raw = storedRef?.trim()?.substringBefore('?')?.substringBefore('#').orEmpty()
+        return raw.substringAfterLast('/').ifBlank { "file" }
+    }
+
+    fun mimeTypeForRef(storedRef: String?): String {
+        val ext = storedRef?.trim()?.substringBefore('?')?.substringBefore('#')
+            ?.substringAfterLast('.', "")?.lowercase().orEmpty()
+        val mapped = if (ext.isNotBlank()) MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext) else null
+        if (!mapped.isNullOrBlank()) return mapped
+        return when (detectRefMediaKind(storedRef)) {
+            MediaKind.IMAGE -> "image/*"
+            MediaKind.VIDEO -> "video/*"
+            MediaKind.AUDIO -> "audio/*"
+            MediaKind.DOCUMENT -> "*/*"
+        }
     }
 
     fun parsePhotoRefs(photoPathsJson: String?, legacyImageUri: String?): List<String> {
@@ -66,6 +140,18 @@ object LocalMediaStorage {
         return arr.toString()
     }
 
+    fun saveTimelineMedia(context: Context, sourceUri: Uri): Pair<String, MediaKind>? {
+        val kind = detectUriMediaKind(context, sourceUri)
+        val savedPath = when (kind) {
+            MediaKind.VIDEO -> saveTimelineVideo(context, sourceUri)
+            MediaKind.AUDIO -> saveTimelineAudio(context, sourceUri)
+            MediaKind.DOCUMENT -> saveTimelineDocument(context, sourceUri)
+            MediaKind.IMAGE -> saveTimelinePhoto(context, sourceUri)
+        } ?: return null
+        val verifiedKind = detectRefMediaKind(savedPath)
+        return savedPath to verifiedKind
+    }
+
     fun saveTimelinePhoto(context: Context, sourceUri: Uri): String? {
         return saveScaledImage(
             context = context,
@@ -78,20 +164,92 @@ object LocalMediaStorage {
     }
 
     fun saveTimelineVideo(context: Context, sourceUri: Uri): String? {
+        return copyTimelineBinary(
+            context = context,
+            sourceUri = sourceUri,
+            prefix = "vid",
+            allowedExts = VIDEO_EXTENSIONS,
+            defaultExt = "mp4"
+        )
+    }
+
+    fun saveTimelineAudio(context: Context, sourceUri: Uri): String? {
+        return copyTimelineBinary(
+            context = context,
+            sourceUri = sourceUri,
+            prefix = "aud",
+            allowedExts = AUDIO_EXTENSIONS,
+            defaultExt = "mp3"
+        )
+    }
+
+    fun saveTimelineDocument(context: Context, sourceUri: Uri): String? {
+        return runCatching {
+            val cr = context.contentResolver
+            val rawName = queryUriDisplayName(context, sourceUri)
+                ?.substringAfterLast('/')
+                ?.substringAfterLast('\\')
+                ?.replace(Regex("[^a-zA-Z0-9._\\-а-яА-ЯёЁ ]"), "_")
+                ?.trim()
+                .orEmpty()
+            val extFromMime = runCatching { cr.getType(sourceUri) }.getOrNull()
+                ?.let { MimeTypeMap.getSingleton().getExtensionFromMimeType(it) }
+                ?.lowercase()
+                ?.takeIf { it.isNotBlank() && it.length <= 6 }
+            val extFromName = rawName.substringAfterLast('.', "")
+                .lowercase()
+                .takeIf { rawName.contains('.') && it.isNotBlank() && it.length <= 6 }
+            val ext = extFromName ?: extFromMime ?: "bin"
+            val stem = rawName.substringBeforeLast('.', rawName)
+                .replace(Regex("\\s+"), "_")
+                .take(36)
+                .ifBlank { "file" }
+
+            val dir = File(context.filesDir, DIR_TIMELINE).apply { if (!exists()) mkdirs() }
+            val fileName = "doc_${System.currentTimeMillis()}_${stem}.$ext"
+            val dest = File(dir, fileName)
+
+            val copied = cr.openInputStream(sourceUri)?.use { input ->
+                FileOutputStream(dest).use { output ->
+                    input.copyTo(output)
+                }
+            } ?: 0L
+
+            if (copied > 0L && dest.exists() && dest.length() > 0L) {
+                "$DIR_TIMELINE/$fileName"
+            } else {
+                runCatching { dest.delete() }
+                null
+            }
+        }.getOrNull()
+    }
+
+    private fun copyTimelineBinary(
+        context: Context,
+        sourceUri: Uri,
+        prefix: String,
+        allowedExts: Set<String>,
+        defaultExt: String
+    ): String? {
         return runCatching {
             val cr = context.contentResolver
             val mime = runCatching { cr.getType(sourceUri) }.getOrNull()
             val extFromMime = mime?.let { MimeTypeMap.getSingleton().getExtensionFromMimeType(it) }
                 ?.lowercase()
-                ?.takeIf { it in VIDEO_EXTENSIONS }
+                ?.takeIf { it in allowedExts }
+            val displayName = queryUriDisplayName(context, sourceUri)
+            val extFromDisplay = displayName
+                ?.substringAfterLast('.', "")
+                ?.lowercase()
+                ?.takeIf { it in allowedExts }
             val extFromPath = sourceUri.lastPathSegment
                 ?.substringAfterLast('.', "")
                 ?.lowercase()
-                ?.takeIf { it in VIDEO_EXTENSIONS }
-            val ext = extFromMime ?: extFromPath ?: "mp4"
+                ?.takeIf { it in allowedExts }
+            val ext = extFromDisplay ?: extFromMime ?: extFromPath ?: defaultExt
 
             val dir = File(context.filesDir, DIR_TIMELINE).apply { if (!exists()) mkdirs() }
-            val fileName = "vid_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(6)}.$ext"
+            val fileName = "${prefix}_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(6)}.$ext"
             val dest = File(dir, fileName)
 
             val copied = cr.openInputStream(sourceUri)?.use { input ->
@@ -230,21 +388,30 @@ object LocalMediaStorage {
                 }
             }
 
-            // Attempt 3: Raw byte fallback preserving non-empty image file
-            val mime = runCatching { context.contentResolver.getType(sourceUri) }.getOrNull()
-            val fallbackExt = mime?.let { MimeTypeMap.getSingleton().getExtensionFromMimeType(it) }
-                ?.takeIf { it.isNotBlank() && it.length <= 5 } ?: "jpg"
-            val fallbackName = "${prefix}_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(6)}.$fallbackExt"
-            val fallbackOut = File(dir, fallbackName)
-            tempFile.inputStream().use { input ->
-                FileOutputStream(fallbackOut).use { output ->
-                    input.copyTo(output)
+            // Attempt 3: Raw byte fallback preserving valid image files (e.g. animated GIF / HEIC) without renaming audio/docs as images
+            val mime = runCatching { context.contentResolver.getType(sourceUri) }.getOrNull().orEmpty()
+            val extFromMime = mime.let { MimeTypeMap.getSingleton().getExtensionFromMimeType(it) }
+                ?.lowercase()
+                ?.takeIf { it in IMAGE_EXTENSIONS }
+            val extFromPath = (queryUriDisplayName(context, sourceUri) ?: sourceUri.lastPathSegment)
+                ?.substringAfterLast('.', "")
+                ?.lowercase()
+                ?.takeIf { it in IMAGE_EXTENSIONS }
+            val fallbackExt = extFromMime ?: extFromPath
+            if (mime.startsWith("image/", ignoreCase = true) || fallbackExt != null) {
+                val chosenExt = fallbackExt ?: "jpg"
+                val fallbackName = "${prefix}_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(6)}.$chosenExt"
+                val fallbackOut = File(dir, fallbackName)
+                tempFile.inputStream().use { input ->
+                    FileOutputStream(fallbackOut).use { output ->
+                        input.copyTo(output)
+                    }
                 }
+                if (fallbackOut.exists() && fallbackOut.length() > 0L) {
+                    return "$subDir/$fallbackName"
+                }
+                runCatching { fallbackOut.delete() }
             }
-            if (fallbackOut.exists() && fallbackOut.length() > 0L) {
-                return "$subDir/$fallbackName"
-            }
-            runCatching { fallbackOut.delete() }
             return null
         } catch (_: Exception) {
             runCatching { outFile.delete() }

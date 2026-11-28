@@ -121,20 +121,33 @@ fun FocusScreen(
         ) {
             Spacer(modifier = Modifier.height(16.dp))
 
-            // Unobstructed bold tabular stopwatch
-            Text(
-                text = formattedTimer,
-                style = MaterialTheme.typography.displayLarge.copy(
-                    fontFamily = MonoTabularFontFamily,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = timerFontSize,
-                    letterSpacing = (-1.5).sp,
-                    fontFeatureSettings = "tnum"
-                ),
-                color = tokens.textPrimary,
-                maxLines = 1,
-                modifier = Modifier.testTag("focus_stopwatch_text")
-            )
+            // Unobstructed bold tabular stopwatch + optional quiet DND indicator
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(
+                    text = formattedTimer,
+                    style = MaterialTheme.typography.displayLarge.copy(
+                        fontFamily = MonoTabularFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = timerFontSize,
+                        letterSpacing = (-1.5).sp,
+                        fontFeatureSettings = "tnum"
+                    ),
+                    color = tokens.textPrimary,
+                    maxLines = 1,
+                    modifier = Modifier.testTag("focus_stopwatch_text")
+                )
+                if (focusState.doNotDisturbActive) {
+                    Text(
+                        text = "Не беспокоить · уведомления отключены",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = tokens.textMuted,
+                        modifier = Modifier.testTag("focus_dnd_indicator")
+                    )
+                }
+            }
 
             // Bottom zone: compact floating music drawer + ONLY TWO BUTTONS
             Column(

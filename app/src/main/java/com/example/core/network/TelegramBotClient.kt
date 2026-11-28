@@ -1,5 +1,7 @@
 package com.example.core.network
 
+import android.graphics.BitmapFactory
+import android.webkit.MimeTypeMap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
@@ -13,10 +15,38 @@ import org.json.JSONObject
 import java.io.File
 import java.util.concurrent.TimeUnit
 
+enum class TelegramMediaType {
+    PHOTO,
+    VIDEO,
+    AUDIO,
+    DOCUMENT
+}
+
 data class TelegramMediaUpload(
     val file: File,
-    val isVideo: Boolean
-)
+    val mediaType: TelegramMediaType
+) {
+    constructor(file: File, isVideo: Boolean) : this(
+        file = file,
+        mediaType = if (isVideo) TelegramMediaType.VIDEO else classifyByFileExtension(file)
+    )
+
+    companion object {
+        private val VIDEO_EXTS = setOf("mp4", "mov", "webm", "mkv", "3gp", "m4v", "avi")
+        private val AUDIO_EXTS = setOf("mp3", "m4a", "aac", "ogg", "opus", "wav", "flac", "amr", "wma")
+        private val IMAGE_EXTS = setOf("jpg", "jpeg", "png", "webp", "gif", "bmp")
+
+        fun classifyByFileExtension(file: File): TelegramMediaType {
+            val ext = file.extension.lowercase()
+            return when {
+                ext in VIDEO_EXTS -> TelegramMediaType.VIDEO
+                ext in AUDIO_EXTS -> TelegramMediaType.AUDIO
+                ext in IMAGE_EXTS -> TelegramMediaType.PHOTO
+                else -> TelegramMediaType.DOCUMENT
+            }
+        }
+    }
+}
 
 object TelegramBotClient {
 
@@ -84,6 +114,15 @@ object TelegramBotClient {
         }
     }
 
+    private fun videoMimeForFile(file: File): String {
+        return when (file.extension.lowercase()) {
+            "mov" -> "video/quicktime"
+            "webm" -> "video/webm"
+            "mkv" -> "video/x-matroska"
+            else -> "video/mp4"
+        }
+    }
+
     private fun audioMimeForFile(file: File): String {
         return when (file.extension.lowercase()) {
             "m4a", "aac" -> "audio/mp4"
@@ -91,6 +130,30 @@ object TelegramBotClient {
             "wav" -> "audio/wav"
             "flac" -> "audio/flac"
             else -> "audio/mpeg"
+        }
+    }
+
+    private fun genericMimeForFile(file: File): String {
+        val ext = file.extension.lowercase()
+        val fromMap = if (ext.isNotBlank()) MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext) else null
+        return fromMap ?: "application/octet-stream"
+    }
+
+    internal fun resolveEffectiveMediaType(upload: TelegramMediaUpload): TelegramMediaType {
+        if (upload.mediaType != TelegramMediaType.PHOTO) {
+            return upload.mediaType
+        }
+        // Double-check file actually decodes as an image so Telegram never returns IMAGE_PROCESS_FAILED
+        val extType = TelegramMediaUpload.classifyByFileExtension(upload.file)
+        if (extType != TelegramMediaType.PHOTO) {
+            return extType
+        }
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        runCatching { BitmapFactory.decodeFile(upload.file.absolutePath, bounds) }
+        return if (bounds.outWidth > 0 && bounds.outHeight > 0) {
+            TelegramMediaType.PHOTO
+        } else {
+            TelegramMediaType.DOCUMENT
         }
     }
 
@@ -127,7 +190,11 @@ object TelegramBotClient {
                 "Укажите @канал или Chat ID в Настройках или Профиле"
             }
 
-            val existingMedia = mediaItems.filter { it.file.exists() && it.file.length() > 0L }.take(10)
+            val existingMedia = mediaItems
+                .filter { it.file.exists() && it.file.length() > 0L }
+                .take(10)
+                .map { it.copy(mediaType = resolveEffectiveMediaType(it)) }
+
             existingMedia.forEach { item ->
                 require(item.file.length() <= MAX_BOT_UPLOAD_BYTES) {
                     "Файл ${item.file.name} больше 50 МБ — лимит Telegram Bot API"
@@ -137,28 +204,61 @@ object TelegramBotClient {
 
             when {
                 existingMedia.isEmpty() -> {
-                    require(text.isNotBlank()) { "Введите описание или прикрепите фото/видео" }
+                    require(text.isNotBlank()) { "Введите описание или прикрепите файл" }
                     sendMessage(token, chatId, text)
                 }
                 existingMedia.size == 1 -> {
-                    val item = existingMedia.first()
-                    if (item.isVideo) {
-                        sendSingleVideo(token, chatId, item.file, safeCaption)
-                    } else {
-                        sendSinglePhoto(token, chatId, item.file, safeCaption)
-                    }
+                    sendSingleUpload(token, chatId, existingMedia.first(), safeCaption)
                     if (text.length > 1020) {
                         sendMessage(token, chatId, text.drop(1017).trim())
                     }
                 }
                 else -> {
-                    sendMediaGroup(token, chatId, existingMedia, safeCaption)
+                    // Telegram Bot API only allows PHOTO+VIDEO together, or homogeneous AUDIO, or homogeneous DOCUMENT
+                    val visualItems = existingMedia.filter {
+                        it.mediaType == TelegramMediaType.PHOTO || it.mediaType == TelegramMediaType.VIDEO
+                    }
+                    val audioItems = existingMedia.filter { it.mediaType == TelegramMediaType.AUDIO }
+                    val docItems = existingMedia.filter { it.mediaType == TelegramMediaType.DOCUMENT }
+                    val batches = listOf(visualItems, audioItems, docItems).filter { it.isNotEmpty() }
+
+                    var captionAssigned = false
+                    batches.forEach { batch ->
+                        val batchCaption = if (!captionAssigned) safeCaption else ""
+                        captionAssigned = true
+                        if (batch.size == 1) {
+                            sendSingleUpload(token, chatId, batch.first(), batchCaption)
+                        } else {
+                            sendHomogeneousMediaGroup(token, chatId, batch, batchCaption)
+                        }
+                    }
                     if (text.length > 1020) {
                         sendMessage(token, chatId, text.drop(1017).trim())
                     }
                 }
             }
             "Опубликовано в Telegram и сохранено локально"
+        }
+    }
+
+    private fun sendSingleUpload(
+        token: String,
+        chatId: String,
+        item: TelegramMediaUpload,
+        caption: String
+    ) {
+        when (item.mediaType) {
+            TelegramMediaType.PHOTO -> sendSinglePhoto(token, chatId, item.file, caption)
+            TelegramMediaType.VIDEO -> sendSingleVideo(token, chatId, item.file, caption)
+            TelegramMediaType.AUDIO -> sendAudioSync(
+                token = token,
+                chatId = chatId,
+                audioFile = item.file,
+                title = item.file.nameWithoutExtension,
+                performer = "",
+                caption = caption
+            )
+            TelegramMediaType.DOCUMENT -> sendSingleDocument(token, chatId, item.file, caption)
         }
     }
 
@@ -184,61 +284,73 @@ object TelegramBotClient {
             require(audioFile.length() <= MAX_BOT_UPLOAD_BYTES) {
                 "Аудиофайл превышает 48 МБ (лимит Telegram Bot API)"
             }
-            val mediaType = audioMimeForFile(audioFile).toMediaType()
-            val safeTitle = title.ifBlank { audioFile.nameWithoutExtension }.take(128)
-            val cleanPerformer = performer.trim().takeUnless {
-                it.isEmpty() || it == "<unknown>" || it.equals("unknown", ignoreCase = true)
-            }?.take(128)
-            val safeCap = caption.trim().take(1020)
-
-            val ext = audioFile.extension.lowercase()
-            val preferDocumentFirst = ext !in setOf("mp3", "m4a")
-            var sentViaAudio = false
-            var audioErr: Throwable? = null
-
-            if (!preferDocumentFirst) {
-                val multipart = MultipartBody.Builder()
-                    .setType(MultipartBody.FORM)
-                    .addFormDataPart("chat_id", chatId)
-                    .addFormDataPart("title", safeTitle)
-                    .apply {
-                        if (cleanPerformer != null) addFormDataPart("performer", cleanPerformer)
-                        if (safeCap.isNotBlank()) addFormDataPart("caption", safeCap)
-                    }
-                    .addFormDataPart("audio", audioFile.name, audioFile.asRequestBody(mediaType))
-                    .build()
-                val request = Request.Builder()
-                    .url("https://api.telegram.org/bot$token/sendAudio")
-                    .post(multipart)
-                    .build()
-                val res = runCatching { executeTelegramRequest(request) }
-                if (res.isSuccess) {
-                    sentViaAudio = true
-                } else {
-                    audioErr = res.exceptionOrNull()
-                }
-            }
-
-            if (!sentViaAudio) {
-                val docMultipart = MultipartBody.Builder()
-                    .setType(MultipartBody.FORM)
-                    .addFormDataPart("chat_id", chatId)
-                    .apply {
-                        if (safeCap.isNotBlank()) addFormDataPart("caption", safeCap)
-                    }
-                    .addFormDataPart("document", audioFile.name, audioFile.asRequestBody(mediaType))
-                    .build()
-                val docRequest = Request.Builder()
-                    .url("https://api.telegram.org/bot$token/sendDocument")
-                    .post(docMultipart)
-                    .build()
-                val docRes = runCatching { executeTelegramRequest(docRequest) }
-                if (docRes.isFailure) {
-                    throw (audioErr ?: docRes.exceptionOrNull() ?: IllegalStateException("Ошибка загрузки аудио в Telegram"))
-                }
-            }
+            val safeTitle = sendAudioSync(token, chatId, audioFile, title, performer, caption)
             "Трек «$safeTitle» загружен в Telegram-канал"
         }
+    }
+
+    private fun sendAudioSync(
+        token: String,
+        chatId: String,
+        audioFile: File,
+        title: String,
+        performer: String,
+        caption: String
+    ): String {
+        val mediaType = audioMimeForFile(audioFile).toMediaType()
+        val safeTitle = title.ifBlank { audioFile.nameWithoutExtension }.take(128)
+        val cleanPerformer = performer.trim().takeUnless {
+            it.isEmpty() || it == "<unknown>" || it.equals("unknown", ignoreCase = true)
+        }?.take(128)
+        val safeCap = caption.trim().take(1020)
+
+        val ext = audioFile.extension.lowercase()
+        val preferDocumentFirst = ext !in setOf("mp3", "m4a", "ogg", "opus")
+        var sentViaAudio = false
+        var audioErr: Throwable? = null
+
+        if (!preferDocumentFirst) {
+            val multipart = MultipartBody.Builder()
+                .setType(MultipartBody.FORM)
+                .addFormDataPart("chat_id", chatId)
+                .addFormDataPart("title", safeTitle)
+                .apply {
+                    if (cleanPerformer != null) addFormDataPart("performer", cleanPerformer)
+                    if (safeCap.isNotBlank()) addFormDataPart("caption", safeCap)
+                }
+                .addFormDataPart("audio", audioFile.name, audioFile.asRequestBody(mediaType))
+                .build()
+            val request = Request.Builder()
+                .url("https://api.telegram.org/bot$token/sendAudio")
+                .post(multipart)
+                .build()
+            val res = runCatching { executeTelegramRequest(request) }
+            if (res.isSuccess) {
+                sentViaAudio = true
+            } else {
+                audioErr = res.exceptionOrNull()
+            }
+        }
+
+        if (!sentViaAudio) {
+            val docMultipart = MultipartBody.Builder()
+                .setType(MultipartBody.FORM)
+                .addFormDataPart("chat_id", chatId)
+                .apply {
+                    if (safeCap.isNotBlank()) addFormDataPart("caption", safeCap)
+                }
+                .addFormDataPart("document", audioFile.name, audioFile.asRequestBody(mediaType))
+                .build()
+            val docRequest = Request.Builder()
+                .url("https://api.telegram.org/bot$token/sendDocument")
+                .post(docMultipart)
+                .build()
+            val docRes = runCatching { executeTelegramRequest(docRequest) }
+            if (docRes.isFailure) {
+                throw (audioErr ?: docRes.exceptionOrNull() ?: IllegalStateException("Ошибка загрузки аудио в Telegram"))
+            }
+        }
+        return safeTitle
     }
 
     private fun sendMessage(token: String, chatId: String, text: String) {
@@ -271,7 +383,7 @@ object TelegramBotClient {
     }
 
     private fun sendSingleVideo(token: String, chatId: String, file: File, caption: String) {
-        val mediaType = "video/mp4".toMediaType()
+        val mediaType = videoMimeForFile(file).toMediaType()
         val multipart = MultipartBody.Builder()
             .setType(MultipartBody.FORM)
             .addFormDataPart("chat_id", chatId)
@@ -288,7 +400,24 @@ object TelegramBotClient {
         executeTelegramRequest(request)
     }
 
-    private fun sendMediaGroup(
+    private fun sendSingleDocument(token: String, chatId: String, file: File, caption: String) {
+        val mediaType = genericMimeForFile(file).toMediaType()
+        val multipart = MultipartBody.Builder()
+            .setType(MultipartBody.FORM)
+            .addFormDataPart("chat_id", chatId)
+            .apply {
+                if (caption.isNotBlank()) addFormDataPart("caption", caption)
+            }
+            .addFormDataPart("document", file.name, file.asRequestBody(mediaType))
+            .build()
+        val request = Request.Builder()
+            .url("https://api.telegram.org/bot$token/sendDocument")
+            .post(multipart)
+            .build()
+        executeTelegramRequest(request)
+    }
+
+    private fun sendHomogeneousMediaGroup(
         token: String,
         chatId: String,
         items: List<TelegramMediaUpload>,
@@ -301,18 +430,32 @@ object TelegramBotClient {
 
         items.forEachIndexed { idx, item ->
             val attachKey = "media$idx"
+            val typeStr = when (item.mediaType) {
+                TelegramMediaType.PHOTO -> "photo"
+                TelegramMediaType.VIDEO -> "video"
+                TelegramMediaType.AUDIO -> "audio"
+                TelegramMediaType.DOCUMENT -> "document"
+            }
             val entry = JSONObject()
-                .put("type", if (item.isVideo) "video" else "photo")
+                .put("type", typeStr)
                 .put("media", "attach://$attachKey")
             if (idx == 0 && caption.isNotBlank()) {
                 entry.put("caption", caption)
             }
-            if (item.isVideo) {
+            if (item.mediaType == TelegramMediaType.VIDEO) {
                 entry.put("supports_streaming", true)
+            }
+            if (item.mediaType == TelegramMediaType.AUDIO) {
+                entry.put("title", item.file.nameWithoutExtension.take(128))
             }
             mediaArray.put(entry)
 
-            val mime = if (item.isVideo) "video/mp4" else imageMimeForFile(item.file)
+            val mime = when (item.mediaType) {
+                TelegramMediaType.PHOTO -> imageMimeForFile(item.file)
+                TelegramMediaType.VIDEO -> videoMimeForFile(item.file)
+                TelegramMediaType.AUDIO -> audioMimeForFile(item.file)
+                TelegramMediaType.DOCUMENT -> genericMimeForFile(item.file)
+            }
             multipartBuilder.addFormDataPart(
                 attachKey,
                 item.file.name,

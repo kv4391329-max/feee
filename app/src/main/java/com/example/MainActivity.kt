@@ -13,12 +13,13 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
-import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -174,7 +175,7 @@ class MainActivity : ComponentActivity() {
             val focusState by viewModel.focusManager.state.collectAsStateWithLifecycle()
             val playerState by viewModel.musicController.state.collectAsStateWithLifecycle()
 
-            var isMusicRoute by remember { mutableStateOf(false) }
+            var isMusicPopupOpen by remember { mutableStateOf(false) }
             var isGraphOpen by remember { mutableStateOf(false) }
             var musicArtworkCenter by remember { mutableStateOf(Offset(0.5f, 0.43f)) }
 
@@ -190,11 +191,11 @@ class MainActivity : ComponentActivity() {
                     isFocusMode = focusState.isActive,
                     focusGradientBrightness = focusSettings.gradientBrightness,
                     focusFlashBoostPercent = focusSettings.focusFlashBoostPercent,
-                    isMusicMode = isMusicRoute && !focusState.isActive,
+                    isMusicMode = isMusicPopupOpen && !focusState.isActive,
                     isGraphScreen = isGraphOpen,
                     isPlayingMusic = playerState.isPlaying,
                     musicVolume = playerState.volume,
-                    musicGlowCenter = if (isMusicRoute && !focusState.isActive) musicArtworkCenter else Offset(0.5f, 0.43f)
+                    musicGlowCenter = if (isMusicPopupOpen && !focusState.isActive) musicArtworkCenter else Offset(0.5f, 0.43f)
                 ) {
                     MainCommandCenterHost(
                         viewModel = viewModel,
@@ -205,9 +206,9 @@ class MainActivity : ComponentActivity() {
                         isGraphOpen = isGraphOpen,
                         pendingDeepRoute = pendingDeepRoute,
                         onConsumeDeepRoute = { pendingDeepRoute = null },
-                        onRouteChanged = { route ->
-                            isMusicRoute = (route == "music")
-                            if (route != "music") {
+                        onMusicPopupChanged = { open ->
+                            isMusicPopupOpen = open
+                            if (!open) {
                                 musicArtworkCenter = Offset(0.5f, 0.43f)
                             }
                         },
@@ -285,7 +286,7 @@ private fun MainCommandCenterHost(
     isGraphOpen: Boolean,
     pendingDeepRoute: String?,
     onConsumeDeepRoute: () -> Unit,
-    onRouteChanged: (String) -> Unit,
+    onMusicPopupChanged: (Boolean) -> Unit,
     onGraphVisibilityChanged: (Boolean) -> Unit,
     onMusicArtworkCenterChanged: (Offset) -> Unit,
     onRegisterKeyHandler: (((KeyEvent) -> Boolean)?) -> Unit,
@@ -298,12 +299,16 @@ private fun MainCommandCenterHost(
     val backStack by navController.currentBackStackEntryAsState()
     val currentRoute = backStack?.destination?.route ?: "home"
     val snackbarHostState = remember { SnackbarHostState() }
+    var showMusicPopup by remember { mutableStateOf(false) }
 
     LaunchedEffect(currentRoute) {
-        onRouteChanged(currentRoute)
         if (currentRoute != "knowledge") {
             onGraphVisibilityChanged(false)
         }
+    }
+
+    LaunchedEffect(showMusicPopup) {
+        onMusicPopupChanged(showMusicPopup)
     }
 
     val profile by viewModel.profile.collectAsStateWithLifecycle()
@@ -399,13 +404,19 @@ private fun MainCommandCenterHost(
                 showFocusConfirmDialog = true
                 onConsumeDeepRoute()
             }
+            "music" -> {
+                showMusicPopup = true
+                onConsumeDeepRoute()
+            }
             "assistant" -> {
                 if (hasAiApiKey) {
+                    showMusicPopup = false
                     navController.navigate("assistant") { launchSingleTop = true }
                 }
                 onConsumeDeepRoute()
             }
             else -> {
+                showMusicPopup = false
                 navController.navigate(pendingDeepRoute) {
                     launchSingleTop = true
                 }
@@ -417,11 +428,16 @@ private fun MainCommandCenterHost(
     val navigateTo: (String) -> Unit = { route ->
         when {
             route == "enter_focus" -> showFocusConfirmDialog = true
+            route == "music" -> {
+                showMoreSheet = false
+                showMusicPopup = true
+            }
             route == "what_if" && !atmosphere.whatIfEnabled -> Unit
             route == "assistant" && !hasAiApiKey -> {
                 viewModel.showBanner(tr(lang, "Чтобы открыть ИИ-помощника, добавьте API-ключ в Настройках", "Add an API key in Settings to open AI Assistant"))
             }
             else -> {
+                showMusicPopup = false
                 navController.navigate(route) {
                     popUpTo(navController.graph.findStartDestination().id) {
                         saveState = true
@@ -503,10 +519,8 @@ private fun MainCommandCenterHost(
                         viewModel.focusManager.stopFocus(StopReason.USER_STOP)
                         true
                     }
-                    currentRoute == "music" -> {
-                        backDispatcher?.onBackPressed() ?: run {
-                            if (!navController.popBackStack()) navigateTo("home")
-                        }
+                    showMusicPopup -> {
+                        showMusicPopup = false
                         true
                     }
                     backDispatcher?.hasEnabledCallbacks() == true || navController.previousBackStackEntry != null -> {
@@ -522,11 +536,7 @@ private fun MainCommandCenterHost(
             (code == KeyEvent.KEYCODE_3 || code == KeyEvent.KEYCODE_NUMPAD_3) && ctrl -> { navigateTo("reminders"); true }
             (code == KeyEvent.KEYCODE_4 || code == KeyEvent.KEYCODE_NUMPAD_4) && ctrl -> { navigateTo("finance"); true }
             (code == KeyEvent.KEYCODE_5 || code == KeyEvent.KEYCODE_NUMPAD_5 || code == KeyEvent.KEYCODE_M) && ctrl -> {
-                if (currentRoute == "music") {
-                    if (!navController.popBackStack()) navigateTo("home")
-                } else {
-                    navigateTo("music")
-                }
+                showMusicPopup = !showMusicPopup
                 true
             }
             (code == KeyEvent.KEYCODE_6 || code == KeyEvent.KEYCODE_NUMPAD_6) && ctrl -> { navigateTo("ideas"); true }
@@ -603,15 +613,16 @@ private fun MainCommandCenterHost(
         }
     }
 
-    val showMiniPlayer = !miniPlayerDismissed &&
+    val showMiniPlayer = !miniPlayerDismissed && !showMusicPopup &&
         (playerState.isPlaying || playerState.queueCount > 0 || !playerState.currentUri.isNullOrBlank())
 
+    Box(modifier = Modifier.fillMaxSize()) {
     Scaffold(
         containerColor = Color.Transparent,
         contentWindowInsets = WindowInsets.safeDrawing,
         snackbarHost = { SnackbarHost(snackbarHostState) },
         bottomBar = {
-            if (!isWideScreen && currentRoute != "music") {
+            if (!isWideScreen) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -712,7 +723,7 @@ private fun MainCommandCenterHost(
                 .fillMaxSize()
                 .padding(innerPadding)
         ) {
-            if (isWideScreen && currentRoute != "music") {
+            if (isWideScreen) {
                 Surface(
                     color = tokens.glassSurfaceElevated,
                     border = BorderStroke(1.dp, tokens.glassBorder),
@@ -739,9 +750,16 @@ private fun MainCommandCenterHost(
                             )
                         )
                         allSections.forEach { sec ->
+                            val isSelected = if (sec.route == "music") showMusicPopup else (!showMusicPopup && currentRoute == sec.route)
                             NavigationRailItem(
-                                selected = currentRoute == sec.route,
-                                onClick = { navigateTo(sec.route) },
+                                selected = isSelected,
+                                onClick = {
+                                    if (sec.route == "music") {
+                                        showMusicPopup = !showMusicPopup
+                                    } else {
+                                        navigateTo(sec.route)
+                                    }
+                                },
                                 icon = { Icon(sec.icon, contentDescription = sec.label) },
                                 label = { Text(sec.label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                                 colors = NavigationRailItemDefaults.colors(
@@ -769,7 +787,7 @@ private fun MainCommandCenterHost(
                         .widthIn(max = if (isDeXMode || isWideScreen) 1360.dp else 640.dp)
                 ) {
 
-                    if (isDeXMode && currentRoute != "music") {
+                    if (isDeXMode) {
                         Surface(
                             shape = RoundedCornerShape(999.dp),
                             color = tokens.accent.copy(alpha = 0.16f),
@@ -812,7 +830,7 @@ private fun MainCommandCenterHost(
                     }
 
                     AnimatedVisibility(
-                        visible = isWideScreen && showMiniPlayer && currentRoute != "music",
+                        visible = isWideScreen && showMiniPlayer,
                         enter = fadeIn(tween(220)) + expandVertically(tween(260)),
                         exit = fadeOut(tween(180)) + shrinkVertically(tween(220))
                     ) {
@@ -888,6 +906,7 @@ private fun MainCommandCenterHost(
                                 ideas = ideas,
                                 customCategories = ideaCategories,
                                 telegramChannel = profile.telegramChannel,
+                                isDeXMode = isDeXMode,
                                 onUpsertIdea = { viewModel.upsertIdea(it) },
                                 onDeleteIdea = { viewModel.deleteIdea(it) },
                                 onUpsertCategory = { viewModel.upsertIdeaCategory(it) },
@@ -899,16 +918,19 @@ private fun MainCommandCenterHost(
                         composable("knowledge") {
                             KnowledgeBaseScreen(
                                 graph = knowledgeGraph,
+                                onUpsertNote = { viewModel.upsertKnowledgeNote(it) },
+                                onDeleteNote = { viewModel.deleteKnowledgeNote(it) },
+                                onMergeNotes = { firstId, secondId, onMerged ->
+                                    viewModel.mergeKnowledgeNotes(firstId, secondId, onMerged)
+                                },
                                 isDeXMode = isDeXMode,
                                 isWideScreen = isWideScreen || isDeXMode,
                                 showMiniPlayerInGraph = !isWideScreen && showMiniPlayer,
                                 playerState = playerState,
                                 onTogglePlayPause = { viewModel.musicController.togglePlayPause() },
                                 onNextTrack = { viewModel.musicController.next() },
-                                onOpenMusic = { navigateTo("music") },
+                                onOpenMusic = { showMusicPopup = true },
                                 onDismissMiniPlayer = { miniPlayerDismissed = true },
-                                onUpsertNote = { viewModel.upsertKnowledgeNote(it) },
-                                onDeleteNote = { viewModel.deleteKnowledgeNote(it) },
                                 graphSpacePhysicsEnabled = atmosphere.graphSpacePhysicsEnabled,
                                 onToggleGraphSpacePhysics = { enabled ->
                                     viewModel.updateAtmosphere(atmosphere.copy(graphSpacePhysicsEnabled = enabled))
@@ -995,38 +1017,6 @@ private fun MainCommandCenterHost(
                                 onShowMessage = { viewModel.showBanner(it) }
                             )
                         }
-                        composable(
-                            route = "music",
-                            exitTransition = { ExitTransition.None },
-                            popExitTransition = { ExitTransition.None }
-                        ) {
-                            MusicScreen(
-                                library = musicLibrary,
-                                playerState = playerState,
-                                musicController = viewModel.musicController,
-                                onRefreshScan = { viewModel.scanMusicLibrary() },
-                                onAddSafFolder = { viewModel.addSafMusicFolder(it) },
-                                onPermissionResult = { viewModel.refreshMusicScanStatus(forceRescan = true) },
-                                onHideTrack = { viewModel.hideAudioTrack(it) },
-                                onUnhideTrack = { viewModel.unhideAudioTrack(it) },
-                                onUnhideAllTracks = { viewModel.unhideAllAudioTracks() },
-                                onPlayAll = { idx -> viewModel.playAllTracks(idx) },
-                                onPlayPlaylist = { id, uri -> viewModel.playPlaylist(id, uri) },
-                                onCreatePlaylist = { viewModel.createPlaylist(it) },
-                                onDeletePlaylist = { viewModel.deletePlaylist(it) },
-                                onAddTrackToPlaylist = { plId, uri -> viewModel.addTrackToPlaylist(plId, uri) },
-                                onRemovePlaylistTrack = { id -> viewModel.removeTrackFromPlaylist(id) },
-                                onMovePlaylistTrack = { plId, from, to -> viewModel.movePlaylistTrack(plId, from, to) },
-                                onArtworkCenterChanged = onMusicArtworkCenterChanged,
-                                onClose = {
-                                    if (!navController.popBackStack()) {
-                                        navController.navigate("home") {
-                                            launchSingleTop = true
-                                        }
-                                    }
-                                }
-                            )
-                        }
                         composable("progress") {
                             ArchiveProgressScreen(
                                 initialTab = 0,
@@ -1108,8 +1098,87 @@ private fun MainCommandCenterHost(
                         }
                     }
                 }
+
+                // Wide / DeX Music popup sits inside workspace Box so NavigationRail stays visible
+                if (isWideScreen) {
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = showMusicPopup,
+                        enter = fadeIn(tween(200)) + slideInVertically(tween(260)) { it / 5 },
+                        exit = fadeOut(tween(180)) + slideOutVertically(tween(240)) { it },
+                        modifier = Modifier.fillMaxSize()
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(Color.Black.copy(alpha = 0.42f))
+                                .clickable(onClick = { showMusicPopup = false })
+                        ) {
+                            MusicScreen(
+                                library = musicLibrary,
+                                playerState = playerState,
+                                musicController = viewModel.musicController,
+                                onRefreshScan = { viewModel.scanMusicLibrary() },
+                                onAddSafFolder = { viewModel.addSafMusicFolder(it) },
+                                onPermissionResult = { viewModel.refreshMusicScanStatus(forceRescan = true) },
+                                onHideTrack = { viewModel.hideAudioTrack(it) },
+                                onUnhideTrack = { viewModel.unhideAudioTrack(it) },
+                                onUnhideAllTracks = { viewModel.unhideAllAudioTracks() },
+                                onPlayAll = { idx -> viewModel.playAllTracks(idx) },
+                                onPlayPlaylist = { id, uri -> viewModel.playPlaylist(id, uri) },
+                                onCreatePlaylist = { viewModel.createPlaylist(it) },
+                                onDeletePlaylist = { viewModel.deletePlaylist(it) },
+                                onAddTrackToPlaylist = { plId, uri -> viewModel.addTrackToPlaylist(plId, uri) },
+                                onRemovePlaylistTrack = { id -> viewModel.removeTrackFromPlaylist(id) },
+                                onMovePlaylistTrack = { plId, from, to -> viewModel.movePlaylistTrack(plId, from, to) },
+                                onArtworkCenterChanged = onMusicArtworkCenterChanged,
+                                onClose = { showMusicPopup = false },
+                                modifier = Modifier.clickable(enabled = true, onClick = {})
+                            )
+                        }
+                    }
+                }
             }
         }
+    }
+
+    // Mobile Music popup covers entire screen smoothly without ghosting
+    if (!isWideScreen) {
+        AnimatedVisibility(
+            visible = showMusicPopup,
+            enter = fadeIn(tween(200)) + slideInVertically(tween(260)) { it / 4 },
+            exit = fadeOut(tween(180)) + slideOutVertically(tween(240)) { it },
+            modifier = Modifier.fillMaxSize()
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.50f))
+                    .clickable(onClick = { showMusicPopup = false })
+            ) {
+                MusicScreen(
+                    library = musicLibrary,
+                    playerState = playerState,
+                    musicController = viewModel.musicController,
+                    onRefreshScan = { viewModel.scanMusicLibrary() },
+                    onAddSafFolder = { viewModel.addSafMusicFolder(it) },
+                    onPermissionResult = { viewModel.refreshMusicScanStatus(forceRescan = true) },
+                    onHideTrack = { viewModel.hideAudioTrack(it) },
+                    onUnhideTrack = { viewModel.unhideAudioTrack(it) },
+                    onUnhideAllTracks = { viewModel.unhideAllAudioTracks() },
+                    onPlayAll = { idx -> viewModel.playAllTracks(idx) },
+                    onPlayPlaylist = { id, uri -> viewModel.playPlaylist(id, uri) },
+                    onCreatePlaylist = { viewModel.createPlaylist(it) },
+                    onDeletePlaylist = { viewModel.deletePlaylist(it) },
+                    onAddTrackToPlaylist = { plId, uri -> viewModel.addTrackToPlaylist(plId, uri) },
+                    onRemovePlaylistTrack = { id -> viewModel.removeTrackFromPlaylist(id) },
+                    onMovePlaylistTrack = { plId, from, to -> viewModel.movePlaylistTrack(plId, from, to) },
+                    onArtworkCenterChanged = onMusicArtworkCenterChanged,
+                    onClose = { showMusicPopup = false },
+                    modifier = Modifier.clickable(enabled = true, onClick = {})
+                )
+            }
+        }
+    }
     }
         }
     }

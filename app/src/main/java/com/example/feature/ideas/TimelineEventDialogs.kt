@@ -37,6 +37,7 @@ import androidx.compose.material.icons.rounded.AddPhotoAlternate
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.Place
@@ -70,6 +71,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -78,11 +80,13 @@ import coil.compose.AsyncImage
 import com.example.core.designsystem.GlassButton
 import com.example.core.designsystem.GlassChip
 import com.example.core.designsystem.LocalMcTheme
+import com.example.core.designsystem.McIcons
 import com.example.core.designsystem.MonoTabularFontFamily
 import com.example.core.model.DefaultTimelineCategories
 import com.example.data.local.IdeaCategoryEntity
 import com.example.data.local.IdeaEntity
 import com.example.data.local.LocalMediaStorage
+import com.example.data.local.MediaKind
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -148,11 +152,7 @@ fun TimelineEditorDialog(
             isImportingPhotos = true
             val added = withContext(Dispatchers.IO) {
                 uris.mapNotNull { uri ->
-                    if (LocalMediaStorage.isVideoUri(context, uri)) {
-                        LocalMediaStorage.saveTimelineVideo(context, uri)
-                    } else {
-                        LocalMediaStorage.saveTimelinePhoto(context, uri)
-                    }
+                    LocalMediaStorage.saveTimelineMedia(context, uri)?.first
                 }
             }
             val failedCount = uris.size - added.size
@@ -338,23 +338,32 @@ fun TimelineEditorDialog(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "Медиафайлы (${photoRefs.size})",
+                        text = "Медиа и файлы (${photoRefs.size})",
                         style = MaterialTheme.typography.labelLarge,
                         color = tokens.textPrimary
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         GlassChip(
-                            label = if (photoRefs.isEmpty()) "+ Выбрать фото" else "+ Ещё фото",
+                            label = if (photoRefs.isEmpty()) "+ Фото" else "+ Ещё",
                             selected = true,
                             onClick = { launchPhotoPicker() },
                             modifier = Modifier.testTag("timeline_pick_photos_button")
                         )
                         GlassChip(
+                            label = "Аудио",
+                            selected = false,
+                            onClick = {
+                                runCatching { fallbackGalleryLauncher.launch("audio/*") }
+                            },
+                            modifier = Modifier.testTag("timeline_pick_audio_button")
+                        )
+                        GlassChip(
                             label = "Файл",
                             selected = false,
                             onClick = {
-                                runCatching { fallbackGalleryLauncher.launch("image/*") }
-                            }
+                                runCatching { fallbackGalleryLauncher.launch("*/*") }
+                            },
+                            modifier = Modifier.testTag("timeline_pick_file_button")
                         )
                     }
                 }
@@ -384,60 +393,120 @@ fun TimelineEditorDialog(
                                 tint = tokens.accent
                             )
                             Text(
-                                text = "Можно добавить одно или несколько фото — они сохранятся локально в приложении",
+                                text = "Можно добавить фото, видео, музыку или документы — они сохранятся локально в приложении",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = tokens.textSecondary
                             )
                         }
                     }
                 } else {
+                    val imageOnlyRefs = remember(photoRefs) { photoRefs.filter { LocalMediaStorage.isImageRef(it) } }
                     LazyRow(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         contentPadding = PaddingValues(vertical = 2.dp)
                     ) {
                         itemsIndexed(photoRefs, key = { idx, ref -> "${idx}_$ref" }) { idx, ref ->
-                            val isVideo = LocalMediaStorage.isVideoRef(ref)
+                            val mediaKind = remember(ref) { LocalMediaStorage.detectRefMediaKind(ref) }
+                            val fileName = remember(ref) { LocalMediaStorage.displayNameForRef(ref) }
                             Box(
                                 modifier = Modifier
-                                    .size(92.dp)
+                                    .size(96.dp)
                                     .clip(RoundedCornerShape(14.dp))
                                     .background(tokens.cardSurfaceElevated)
                                     .clickable {
-                                        if (isVideo) {
+                                        if (mediaKind == MediaKind.IMAGE) {
+                                            val imgIdx = imageOnlyRefs.indexOf(ref).coerceAtLeast(0)
+                                            previewPhotoIndex = imgIdx
+                                        } else {
                                             val shareUri = LocalMediaStorage.toShareUri(context, ref)
                                             if (shareUri != null) {
-                                                runCatching {
-                                                    val viewIntent = Intent(Intent.ACTION_VIEW).apply {
-                                                        setDataAndType(shareUri, "video/*")
-                                                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                                                    }
-                                                    context.startActivity(viewIntent)
+                                                val intent = Intent(Intent.ACTION_VIEW).apply {
+                                                    setDataAndType(shareUri, LocalMediaStorage.mimeTypeForRef(ref))
+                                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                                                 }
+                                                runCatching { context.startActivity(intent) }
+                                                    .onFailure {
+                                                        runCatching {
+                                                            context.startActivity(Intent.createChooser(intent, "Открыть файл"))
+                                                        }
+                                                    }
                                             }
-                                        } else {
-                                            previewPhotoIndex = idx
                                         }
                                     }
                             ) {
-                                AsyncImage(
-                                    model = LocalMediaStorage.toCoilModel(context, ref),
-                                    contentDescription = if (isVideo) "Видео ${idx + 1}" else "Фото ${idx + 1}",
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier.fillMaxSize()
-                                )
-                                if (isVideo) {
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxSize()
-                                            .background(Color.Black.copy(alpha = 0.35f)),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.PlayCircleOutline,
-                                            contentDescription = "Открыть видео",
-                                            tint = Color.White,
-                                            modifier = Modifier.size(30.dp)
+                                when (mediaKind) {
+                                    MediaKind.AUDIO -> {
+                                        Column(
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .background(tokens.accent.copy(alpha = 0.14f))
+                                                .padding(8.dp),
+                                            verticalArrangement = Arrangement.Center,
+                                            horizontalAlignment = Alignment.CenterHorizontally
+                                        ) {
+                                            Icon(
+                                                imageVector = McIcons.Music,
+                                                contentDescription = "Аудио $fileName",
+                                                tint = tokens.accent,
+                                                modifier = Modifier.size(28.dp)
+                                            )
+                                            Spacer(modifier = Modifier.height(4.dp))
+                                            Text(
+                                                text = fileName,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = tokens.textPrimary,
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
+                                    MediaKind.DOCUMENT -> {
+                                        Column(
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .background(tokens.cardSurface)
+                                                .padding(8.dp),
+                                            verticalArrangement = Arrangement.Center,
+                                            horizontalAlignment = Alignment.CenterHorizontally
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Description,
+                                                contentDescription = "Файл $fileName",
+                                                tint = tokens.textSecondary,
+                                                modifier = Modifier.size(26.dp)
+                                            )
+                                            Spacer(modifier = Modifier.height(4.dp))
+                                            Text(
+                                                text = fileName,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = tokens.textPrimary,
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
+                                    MediaKind.VIDEO, MediaKind.IMAGE -> {
+                                        AsyncImage(
+                                            model = LocalMediaStorage.toCoilModel(context, ref),
+                                            contentDescription = if (mediaKind == MediaKind.VIDEO) "Видео ${idx + 1}" else "Фото ${idx + 1}",
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier.fillMaxSize()
                                         )
+                                        if (mediaKind == MediaKind.VIDEO) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .fillMaxSize()
+                                                    .background(Color.Black.copy(alpha = 0.35f)),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.PlayCircleOutline,
+                                                    contentDescription = "Открыть видео",
+                                                    tint = Color.White,
+                                                    modifier = Modifier.size(30.dp)
+                                                )
+                                            }
+                                        }
                                     }
                                 }
                                 Surface(
@@ -455,7 +524,7 @@ fun TimelineEditorDialog(
                                     Box(contentAlignment = Alignment.Center) {
                                         Icon(
                                             imageVector = Icons.Rounded.Close,
-                                            contentDescription = "Убрать фото",
+                                            contentDescription = "Убрать вложение",
                                             tint = Color.White,
                                             modifier = Modifier.size(14.dp)
                                         )
@@ -542,11 +611,14 @@ fun TimelineEditorDialog(
         }
     }
 
-    if (previewPhotoIndex in photoRefs.indices) {
+    val imageOnlyForPreview = remember(photoRefs) {
+        photoRefs.filter { LocalMediaStorage.isImageRef(it) }
+    }
+    if (previewPhotoIndex in imageOnlyForPreview.indices) {
         TimelinePhotoViewerDialog(
             title = title.ifBlank { "Предпросмотр" },
             dateText = formatEpochDayFull(eventEpochDay),
-            photoRefs = photoRefs,
+            photoRefs = imageOnlyForPreview,
             initialIndex = previewPhotoIndex,
             onDismiss = { previewPhotoIndex = -1 }
         )

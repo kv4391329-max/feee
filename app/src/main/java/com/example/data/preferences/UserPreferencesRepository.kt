@@ -49,6 +49,7 @@ class UserPreferencesRepository(private val context: Context) {
         val FOCUS_STOP_ON_MINIMIZE = booleanPreferencesKey("focus_stop_on_minimize")
         val FOCUS_GRADIENT_BRIGHTNESS = floatPreferencesKey("focus_gradient_brightness")
         val FOCUS_FLASH_BOOST_PERCENT = intPreferencesKey("focus_flash_boost_percent")
+        val FOCUS_DND_IN_FOCUS = booleanPreferencesKey("focus_dnd_in_focus")
 
         val ATM_PRESET_ID = stringPreferencesKey("atm_preset_id")
         val ATM_CUSTOM_ACCENT = longPreferencesKey("atm_custom_accent")
@@ -101,8 +102,14 @@ class UserPreferencesRepository(private val context: Context) {
         val NOTIF_ENABLED = booleanPreferencesKey("notif_enabled")
         val NOTIF_HOUR = intPreferencesKey("notif_hour")
         val NOTIF_MINUTE = intPreferencesKey("notif_minute")
+        val NOTIF_QUIET_ENABLED = booleanPreferencesKey("notif_quiet_enabled")
         val NOTIF_QUIET_START = intPreferencesKey("notif_quiet_start")
+        val NOTIF_QUIET_START_MINUTE = intPreferencesKey("notif_quiet_start_minute")
         val NOTIF_QUIET_END = intPreferencesKey("notif_quiet_end")
+        val NOTIF_QUIET_END_MINUTE = intPreferencesKey("notif_quiet_end_minute")
+        val NOTIF_VIBRATE = booleanPreferencesKey("notif_vibrate")
+        val NOTIF_HIGH_PRIORITY = booleanPreferencesKey("notif_high_priority")
+        val NOTIF_TASK_REMINDERS = booleanPreferencesKey("notif_task_reminders")
         val NOTIF_SOUND_URI = stringPreferencesKey("notif_sound_uri")
 
         val MUSIC_SAF_URIS = stringSetPreferencesKey("music_saf_uris")
@@ -133,7 +140,8 @@ class UserPreferencesRepository(private val context: Context) {
             dailyGoalMinutes = p[Keys.FOCUS_DAILY_GOAL_MIN] ?: 90,
             stopOnMinimize = p[Keys.FOCUS_STOP_ON_MINIMIZE] ?: true,
             gradientBrightness = (p[Keys.FOCUS_GRADIENT_BRIGHTNESS] ?: 0.15f).coerceIn(0.05f, 1.0f),
-            focusFlashBoostPercent = (p[Keys.FOCUS_FLASH_BOOST_PERCENT] ?: 50).coerceIn(0, 200)
+            focusFlashBoostPercent = (p[Keys.FOCUS_FLASH_BOOST_PERCENT] ?: 50).coerceIn(0, 200),
+            doNotDisturbInFocus = p[Keys.FOCUS_DND_IN_FOCUS] ?: false
         )
     }
 
@@ -212,10 +220,16 @@ class UserPreferencesRepository(private val context: Context) {
     val notificationSettingsFlow: Flow<NotificationSettings> = context.dataStore.data.map { p ->
         NotificationSettings(
             enabled = p[Keys.NOTIF_ENABLED] ?: false,
-            reminderHour = p[Keys.NOTIF_HOUR] ?: 9,
-            reminderMinute = p[Keys.NOTIF_MINUTE] ?: 0,
-            quietStartHour = p[Keys.NOTIF_QUIET_START] ?: 23,
-            quietEndHour = p[Keys.NOTIF_QUIET_END] ?: 7,
+            reminderHour = (p[Keys.NOTIF_HOUR] ?: 9).coerceIn(0, 23),
+            reminderMinute = (p[Keys.NOTIF_MINUTE] ?: 0).coerceIn(0, 59),
+            quietHoursEnabled = p[Keys.NOTIF_QUIET_ENABLED] ?: true,
+            quietStartHour = (p[Keys.NOTIF_QUIET_START] ?: 23).coerceIn(0, 23),
+            quietStartMinute = (p[Keys.NOTIF_QUIET_START_MINUTE] ?: 0).coerceIn(0, 59),
+            quietEndHour = (p[Keys.NOTIF_QUIET_END] ?: 7).coerceIn(0, 23),
+            quietEndMinute = (p[Keys.NOTIF_QUIET_END_MINUTE] ?: 0).coerceIn(0, 59),
+            vibrateEnabled = p[Keys.NOTIF_VIBRATE] ?: true,
+            highPriorityEnabled = p[Keys.NOTIF_HIGH_PRIORITY] ?: true,
+            taskRemindersEnabled = p[Keys.NOTIF_TASK_REMINDERS] ?: true,
             soundUri = p[Keys.NOTIF_SOUND_URI]
         )
     }
@@ -274,6 +288,7 @@ class UserPreferencesRepository(private val context: Context) {
             p[Keys.FOCUS_STOP_ON_MINIMIZE] = settings.stopOnMinimize
             p[Keys.FOCUS_GRADIENT_BRIGHTNESS] = settings.gradientBrightness.coerceIn(0.05f, 1.0f)
             p[Keys.FOCUS_FLASH_BOOST_PERCENT] = settings.focusFlashBoostPercent.coerceIn(0, 200)
+            p[Keys.FOCUS_DND_IN_FOCUS] = settings.doNotDisturbInFocus
         }
     }
 
@@ -383,10 +398,16 @@ class UserPreferencesRepository(private val context: Context) {
     suspend fun updateNotifications(settings: NotificationSettings) {
         context.dataStore.edit { p ->
             p[Keys.NOTIF_ENABLED] = settings.enabled
-            p[Keys.NOTIF_HOUR] = settings.reminderHour
-            p[Keys.NOTIF_MINUTE] = settings.reminderMinute
-            p[Keys.NOTIF_QUIET_START] = settings.quietStartHour
-            p[Keys.NOTIF_QUIET_END] = settings.quietEndHour
+            p[Keys.NOTIF_HOUR] = settings.reminderHour.coerceIn(0, 23)
+            p[Keys.NOTIF_MINUTE] = settings.reminderMinute.coerceIn(0, 59)
+            p[Keys.NOTIF_QUIET_ENABLED] = settings.quietHoursEnabled
+            p[Keys.NOTIF_QUIET_START] = settings.quietStartHour.coerceIn(0, 23)
+            p[Keys.NOTIF_QUIET_START_MINUTE] = settings.quietStartMinute.coerceIn(0, 59)
+            p[Keys.NOTIF_QUIET_END] = settings.quietEndHour.coerceIn(0, 23)
+            p[Keys.NOTIF_QUIET_END_MINUTE] = settings.quietEndMinute.coerceIn(0, 59)
+            p[Keys.NOTIF_VIBRATE] = settings.vibrateEnabled
+            p[Keys.NOTIF_HIGH_PRIORITY] = settings.highPriorityEnabled
+            p[Keys.NOTIF_TASK_REMINDERS] = settings.taskRemindersEnabled
             if (settings.soundUri != null) {
                 p[Keys.NOTIF_SOUND_URI] = settings.soundUri
             } else {
@@ -505,6 +526,7 @@ class UserPreferencesRepository(private val context: Context) {
             "focus_stop_on_minimize" to (p[Keys.FOCUS_STOP_ON_MINIMIZE] ?: true),
             "focus_gradient_brightness" to (p[Keys.FOCUS_GRADIENT_BRIGHTNESS] ?: 0.15f),
             "focus_flash_boost_percent" to (p[Keys.FOCUS_FLASH_BOOST_PERCENT] ?: 50),
+            "focus_dnd_in_focus" to (p[Keys.FOCUS_DND_IN_FOCUS] ?: false),
             "atm_preset_id" to (p[Keys.ATM_PRESET_ID] ?: "graphite_lavender"),
             "atm_custom_accent" to p[Keys.ATM_CUSTOM_ACCENT],
             "atm_fluid_intensity" to (p[Keys.ATM_FLUID_INTENSITY] ?: 0.75f),
@@ -549,8 +571,14 @@ class UserPreferencesRepository(private val context: Context) {
             "notif_enabled" to (p[Keys.NOTIF_ENABLED] ?: false),
             "notif_hour" to (p[Keys.NOTIF_HOUR] ?: 9),
             "notif_minute" to (p[Keys.NOTIF_MINUTE] ?: 0),
+            "notif_quiet_enabled" to (p[Keys.NOTIF_QUIET_ENABLED] ?: true),
             "notif_quiet_start" to (p[Keys.NOTIF_QUIET_START] ?: 23),
+            "notif_quiet_start_minute" to (p[Keys.NOTIF_QUIET_START_MINUTE] ?: 0),
             "notif_quiet_end" to (p[Keys.NOTIF_QUIET_END] ?: 7),
+            "notif_quiet_end_minute" to (p[Keys.NOTIF_QUIET_END_MINUTE] ?: 0),
+            "notif_vibrate" to (p[Keys.NOTIF_VIBRATE] ?: true),
+            "notif_high_priority" to (p[Keys.NOTIF_HIGH_PRIORITY] ?: true),
+            "notif_task_reminders" to (p[Keys.NOTIF_TASK_REMINDERS] ?: true),
             "notif_sound_uri" to p[Keys.NOTIF_SOUND_URI],
             "custom_expense_cats" to (p[Keys.CUSTOM_EXPENSE_CATS]?.toList() ?: emptyList<String>()),
             "music_active_playlist_id" to (p[Keys.MUSIC_ACTIVE_PLAYLIST_ID] ?: -1L),

@@ -40,6 +40,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -56,6 +57,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.BuildConfig
 import com.example.core.designsystem.GlassButton
@@ -64,12 +66,14 @@ import com.example.core.designsystem.GlassChip
 import com.example.core.designsystem.LocalAppLanguage
 import com.example.core.designsystem.LocalMcTheme
 import com.example.core.designsystem.ModernSlider
+import com.example.core.designsystem.MonoTabularFontFamily
 import com.example.core.designsystem.tr
 import com.example.core.model.AiProviderMode
 import com.example.core.model.AtmosphereConfig
 import com.example.core.model.AtmospherePresets
 import com.example.core.model.FocusSettings
 import com.example.core.model.NotificationSettings
+import com.example.notifications.ReminderScheduler
 import org.json.JSONObject
 
 enum class SettingsCategory(val id: String, val labelRu: String, val labelEn: String) {
@@ -266,10 +270,12 @@ fun LazyListScope.settingsCategorizedItems(
         if (!showAll || expandedSystem) {
             item(key = "notifications_card") {
                 NotificationsSettingsCard(
+                    context = context,
                     notificationSettings = notificationSettings,
                     onUpdateNotifications = onUpdateNotifications,
                     onLaunchNotifPermission = onLaunchNotifPermission,
-                    onLaunchRingtonePicker = onLaunchRingtonePicker
+                    onLaunchRingtonePicker = onLaunchRingtonePicker,
+                    onShowMessage = onShowMessage
                 )
             }
             item(key = "backup_card") {
@@ -736,6 +742,21 @@ private fun FocusModeSettingsCard(
             SettingSwitchRow(tr("Завершать фокус при сворачивании (для DeX можно выкл.)", "Stop Focus on minimize (disable for DeX)"), focusSettings.stopOnMinimize) {
                 onUpdateFocusSettings(focusSettings.copy(stopOnMinimize = it))
             }
+            SettingSwitchRow(
+                title = tr("Не беспокоить во время Фокуса", "Do Not Disturb during Focus"),
+                checked = focusSettings.doNotDisturbInFocus,
+                switchModifier = Modifier.testTag("focus_dnd_switch")
+            ) {
+                onUpdateFocusSettings(focusSettings.copy(doNotDisturbInFocus = it))
+            }
+            Text(
+                text = tr(
+                    "Заглушает напоминания и звуки уведомлений, пока активна сессия Фокуса.",
+                    "Silences reminders and notification alerts while a Focus session is active."
+                ),
+                style = MaterialTheme.typography.bodySmall,
+                color = tokens.textSecondary
+            )
             var dailyGoalDraft by remember(focusSettings.dailyGoalMinutes) {
                 mutableStateOf(focusSettings.dailyGoalMinutes.toString())
             }
@@ -979,66 +1000,293 @@ private fun TelegramBotIntegrationCard(
 
 @Composable
 private fun NotificationsSettingsCard(
+    context: Context,
     notificationSettings: NotificationSettings,
     onUpdateNotifications: (NotificationSettings) -> Unit,
     onLaunchNotifPermission: () -> Unit,
-    onLaunchRingtonePicker: (Intent) -> Unit
+    onLaunchRingtonePicker: (Intent) -> Unit,
+    onShowMessage: (String) -> Unit
 ) {
     val tokens = LocalMcTheme.current
+    val lang = LocalAppLanguage.current
+
+    var remHourDraft by remember { mutableStateOf("%02d".format(notificationSettings.reminderHour)) }
+    var remMinuteDraft by remember { mutableStateOf("%02d".format(notificationSettings.reminderMinute)) }
+    LaunchedEffect(notificationSettings.reminderHour) {
+        if (remHourDraft.toIntOrNull() != notificationSettings.reminderHour) {
+            remHourDraft = "%02d".format(notificationSettings.reminderHour)
+        }
+    }
+    LaunchedEffect(notificationSettings.reminderMinute) {
+        if (remMinuteDraft.toIntOrNull() != notificationSettings.reminderMinute) {
+            remMinuteDraft = "%02d".format(notificationSettings.reminderMinute)
+        }
+    }
+
+    var qStartH by remember { mutableStateOf("%02d".format(notificationSettings.quietStartHour)) }
+    var qStartM by remember { mutableStateOf("%02d".format(notificationSettings.quietStartMinute)) }
+    var qEndH by remember { mutableStateOf("%02d".format(notificationSettings.quietEndHour)) }
+    var qEndM by remember { mutableStateOf("%02d".format(notificationSettings.quietEndMinute)) }
+    LaunchedEffect(notificationSettings.quietStartHour) {
+        if (qStartH.toIntOrNull() != notificationSettings.quietStartHour) {
+            qStartH = "%02d".format(notificationSettings.quietStartHour)
+        }
+    }
+    LaunchedEffect(notificationSettings.quietStartMinute) {
+        if (qStartM.toIntOrNull() != notificationSettings.quietStartMinute) {
+            qStartM = "%02d".format(notificationSettings.quietStartMinute)
+        }
+    }
+    LaunchedEffect(notificationSettings.quietEndHour) {
+        if (qEndH.toIntOrNull() != notificationSettings.quietEndHour) {
+            qEndH = "%02d".format(notificationSettings.quietEndHour)
+        }
+    }
+    LaunchedEffect(notificationSettings.quietEndMinute) {
+        if (qEndM.toIntOrNull() != notificationSettings.quietEndMinute) {
+            qEndM = "%02d".format(notificationSettings.quietEndMinute)
+        }
+    }
+
     GlassCard(modifier = Modifier.fillMaxWidth()) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text(tr("Уведомления и тихие часы", "Notifications & Quiet Hours"), style = MaterialTheme.typography.titleMedium, color = tokens.textPrimary)
-            SettingSwitchRow(tr("Ежедневное напоминание", "Daily reminder"), notificationSettings.enabled) { wantEnable ->
+            Text(tr("Уведомления и расписание", "Notifications & Schedule"), style = MaterialTheme.typography.titleMedium, color = tokens.textPrimary)
+
+            SettingSwitchRow(
+                title = tr("Ежедневное напоминание", "Daily reminder"),
+                checked = notificationSettings.enabled,
+                switchModifier = Modifier.testTag("settings_notif_daily_switch")
+            ) { wantEnable ->
                 if (wantEnable && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                     onLaunchNotifPermission()
                 } else {
                     onUpdateNotifications(notificationSettings.copy(enabled = wantEnable))
                 }
             }
+
+            Text(
+                text = tr("Время ежедневного напоминания", "Daily reminder time"),
+                style = MaterialTheme.typography.labelLarge,
+                color = tokens.textSecondary
+            )
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = "${tr("Время", "Time")}: %02d:%02d".format(notificationSettings.reminderHour, notificationSettings.reminderMinute),
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = tokens.textPrimary
+                OutlinedTextField(
+                    value = remHourDraft,
+                    onValueChange = { raw ->
+                        val digits = raw.filter { ch -> ch.isDigit() }.take(2)
+                        remHourDraft = digits
+                        digits.toIntOrNull()?.takeIf { it in 0..23 }?.let { h ->
+                            onUpdateNotifications(notificationSettings.copy(reminderHour = h))
+                        }
+                    },
+                    label = { Text(tr("Часы", "Hours")) },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    textStyle = MaterialTheme.typography.titleMedium.copy(
+                        fontFamily = MonoTabularFontFamily,
+                        textAlign = TextAlign.Center
+                    ),
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("settings_notif_hour_input")
                 )
-                Row {
-                    TextButton(onClick = {
-                        onUpdateNotifications(notificationSettings.copy(reminderHour = (notificationSettings.reminderHour + 1) % 24))
-                    }) { Text(tr("+1 час", "+1h"), color = tokens.accent) }
-                    TextButton(onClick = {
-                        onUpdateNotifications(notificationSettings.copy(reminderMinute = (notificationSettings.reminderMinute + 15) % 60))
-                    }) { Text(tr("+15 мин", "+15m"), color = tokens.accent) }
-                }
+                Text(":", style = MaterialTheme.typography.titleLarge, color = tokens.textSecondary)
+                OutlinedTextField(
+                    value = remMinuteDraft,
+                    onValueChange = { raw ->
+                        val digits = raw.filter { ch -> ch.isDigit() }.take(2)
+                        remMinuteDraft = digits
+                        digits.toIntOrNull()?.takeIf { it in 0..59 }?.let { m ->
+                            onUpdateNotifications(notificationSettings.copy(reminderMinute = m))
+                        }
+                    },
+                    label = { Text(tr("Минуты", "Minutes")) },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    textStyle = MaterialTheme.typography.titleMedium.copy(
+                        fontFamily = MonoTabularFontFamily,
+                        textAlign = TextAlign.Center
+                    ),
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("settings_notif_minute_input")
+                )
             }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+
+            SettingSwitchRow(
+                title = tr("Уведомления о задачах и дедлайнах", "Task & deadline alerts"),
+                checked = notificationSettings.taskRemindersEnabled,
+                switchModifier = Modifier.testTag("settings_notif_tasks_switch")
             ) {
+                onUpdateNotifications(notificationSettings.copy(taskRemindersEnabled = it))
+            }
+
+            SettingSwitchRow(
+                title = tr("Тихие часы (ночной режим)", "Quiet hours"),
+                checked = notificationSettings.quietHoursEnabled,
+                switchModifier = Modifier.testTag("settings_notif_quiet_switch")
+            ) {
+                onUpdateNotifications(notificationSettings.copy(quietHoursEnabled = it))
+            }
+
+            if (notificationSettings.quietHoursEnabled) {
                 Text(
-                    text = "${tr("Тихие часы", "Quiet hours")}: %02d:00 – %02d:00".format(notificationSettings.quietStartHour, notificationSettings.quietEndHour),
-                    style = MaterialTheme.typography.bodyMedium,
+                    text = tr("Начало и конец тихих часов", "Quiet hours start & end"),
+                    style = MaterialTheme.typography.labelMedium,
                     color = tokens.textSecondary
                 )
-                TextButton(onClick = {
-                    onUpdateNotifications(notificationSettings.copy(quietStartHour = (notificationSettings.quietStartHour + 1) % 24))
-                }) { Text(tr("Сдвинуть", "Shift"), color = tokens.accent) }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OutlinedTextField(
+                        value = qStartH,
+                        onValueChange = { raw ->
+                            val digits = raw.filter { ch -> ch.isDigit() }.take(2)
+                            qStartH = digits
+                            digits.toIntOrNull()?.takeIf { it in 0..23 }?.let { h ->
+                                onUpdateNotifications(notificationSettings.copy(quietStartHour = h))
+                            }
+                        },
+                        label = { Text(tr("С ч", "From h")) },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        textStyle = MaterialTheme.typography.bodyLarge.copy(
+                            fontFamily = MonoTabularFontFamily,
+                            textAlign = TextAlign.Center
+                        ),
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("settings_quiet_start_hour_input")
+                    )
+                    OutlinedTextField(
+                        value = qStartM,
+                        onValueChange = { raw ->
+                            val digits = raw.filter { ch -> ch.isDigit() }.take(2)
+                            qStartM = digits
+                            digits.toIntOrNull()?.takeIf { it in 0..59 }?.let { m ->
+                                onUpdateNotifications(notificationSettings.copy(quietStartMinute = m))
+                            }
+                        },
+                        label = { Text(tr("м", "m")) },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        textStyle = MaterialTheme.typography.bodyLarge.copy(
+                            fontFamily = MonoTabularFontFamily,
+                            textAlign = TextAlign.Center
+                        ),
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("settings_quiet_start_minute_input")
+                    )
+                    Text("—", color = tokens.textMuted)
+                    OutlinedTextField(
+                        value = qEndH,
+                        onValueChange = { raw ->
+                            val digits = raw.filter { ch -> ch.isDigit() }.take(2)
+                            qEndH = digits
+                            digits.toIntOrNull()?.takeIf { it in 0..23 }?.let { h ->
+                                onUpdateNotifications(notificationSettings.copy(quietEndHour = h))
+                            }
+                        },
+                        label = { Text(tr("До ч", "To h")) },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        textStyle = MaterialTheme.typography.bodyLarge.copy(
+                            fontFamily = MonoTabularFontFamily,
+                            textAlign = TextAlign.Center
+                        ),
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("settings_quiet_end_hour_input")
+                    )
+                    OutlinedTextField(
+                        value = qEndM,
+                        onValueChange = { raw ->
+                            val digits = raw.filter { ch -> ch.isDigit() }.take(2)
+                            qEndM = digits
+                            digits.toIntOrNull()?.takeIf { it in 0..59 }?.let { m ->
+                                onUpdateNotifications(notificationSettings.copy(quietEndMinute = m))
+                            }
+                        },
+                        label = { Text(tr("м", "m")) },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        textStyle = MaterialTheme.typography.bodyLarge.copy(
+                            fontFamily = MonoTabularFontFamily,
+                            textAlign = TextAlign.Center
+                        ),
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("settings_quiet_end_minute_input")
+                    )
+                }
             }
+
+            SettingSwitchRow(
+                title = tr("Вибрация уведомлений", "Notification vibration"),
+                checked = notificationSettings.vibrateEnabled,
+                switchModifier = Modifier.testTag("settings_notif_vibrate_switch")
+            ) {
+                onUpdateNotifications(notificationSettings.copy(vibrateEnabled = it))
+            }
+
+            SettingSwitchRow(
+                title = tr("Высокий приоритет (баннеры)", "High priority banners"),
+                checked = notificationSettings.highPriorityEnabled,
+                switchModifier = Modifier.testTag("settings_notif_priority_switch")
+            ) {
+                onUpdateNotifications(notificationSettings.copy(highPriorityEnabled = it))
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                GlassButton(
+                    text = if (notificationSettings.soundUri == null) tr("Выбрать звук", "Pick sound") else tr("Звук · Изменить", "Sound · Change"),
+                    primary = false,
+                    onClick = {
+                        val intent = Intent(RingtoneManager.ACTION_RINGTONE_PICKER).apply {
+                            putExtra(RingtoneManager.EXTRA_RINGTONE_TYPE, RingtoneManager.TYPE_NOTIFICATION)
+                            putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_SILENT, false)
+                        }
+                        onLaunchRingtonePicker(intent)
+                    },
+                    modifier = Modifier.weight(1f)
+                )
+                if (notificationSettings.soundUri != null) {
+                    GlassButton(
+                        text = tr("Сбросить", "Reset"),
+                        primary = false,
+                        onClick = {
+                            onUpdateNotifications(notificationSettings.copy(soundUri = null))
+                        }
+                    )
+                }
+            }
+
             GlassButton(
-                text = if (notificationSettings.soundUri == null) tr("Выбрать звук уведомления", "Pick notification sound") else tr("Звук выбран · Изменить", "Sound selected · Change"),
-                primary = false,
+                text = tr("Проверить уведомление", "Send test notification"),
+                primary = true,
                 onClick = {
-                    val intent = Intent(RingtoneManager.ACTION_RINGTONE_PICKER).apply {
-                        putExtra(RingtoneManager.EXTRA_RINGTONE_TYPE, RingtoneManager.TYPE_NOTIFICATION)
-                        putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_SILENT, false)
-                    }
-                    onLaunchRingtonePicker(intent)
+                    val ok = ReminderScheduler.sendTestNotification(context, notificationSettings)
+                    onShowMessage(
+                        if (ok) {
+                            tr(lang, "Тестовое уведомление отправлено", "Test notification sent")
+                        } else {
+                            tr(lang, "Разрешите уведомления в настройках системы", "Allow notifications in system settings")
+                        }
+                    )
                 },
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("settings_notif_test_button")
             )
         }
     }

@@ -13,6 +13,7 @@ import com.example.core.ai.AiContextBuilder
 import com.example.core.ai.AiContextSnapshot
 import com.example.core.ai.AiGenerationState
 import com.example.core.network.TelegramBotClient
+import com.example.core.network.TelegramMediaType
 import com.example.core.network.TelegramMediaUpload
 import com.example.core.model.AiProviderMode
 import com.example.core.model.ArchiveTimelineItem
@@ -37,6 +38,7 @@ import com.example.data.local.IdeaCategoryEntity
 import com.example.data.local.IdeaEntity
 import com.example.data.local.KnowledgeNoteEntity
 import com.example.data.local.LocalMediaStorage
+import com.example.data.local.MediaKind
 import com.example.data.local.PlaylistEntity
 import com.example.data.local.PlaylistTrackEntity
 import com.example.data.local.ProjectActionEntity
@@ -451,6 +453,15 @@ class MainViewModel(
         )
     }
 
+    fun sendTestNotification() {
+        val sent = ReminderScheduler.sendTestNotification(appContext, notificationSettings.value)
+        _statusBanner.value = if (sent) {
+            "Тестовое уведомление отправлено"
+        } else {
+            "Разрешите уведомления в настройках системы"
+        }
+    }
+
     fun toggleHideHomeBalance() = viewModelScope.launch {
         prefs.setHideHomeBalance(!hideHomeBalance.value)
     }
@@ -569,6 +580,19 @@ class MainViewModel(
     // Knowledge Base
     fun upsertKnowledgeNote(note: KnowledgeNoteEntity) = viewModelScope.launch { repo.upsertKnowledgeNote(note) }
     fun deleteKnowledgeNote(note: KnowledgeNoteEntity) = viewModelScope.launch { repo.deleteKnowledgeNote(note) }
+    fun mergeKnowledgeNotes(
+        firstId: Long,
+        secondId: Long,
+        onComplete: ((KnowledgeNoteEntity?) -> Unit)? = null
+    ) = viewModelScope.launch {
+        val merged = repo.mergeKnowledgeNotes(firstId, secondId)
+        _statusBanner.value = if (merged != null) {
+            "Заметки объединены в «${merged.title}»"
+        } else {
+            "Не удалось объединить выбранные заметки"
+        }
+        onComplete?.invoke(merged)
+    }
 
     // Library & Wishlist
     fun upsertBook(book: BookEntity) = viewModelScope.launch { repo.upsertBook(book) }
@@ -678,30 +702,32 @@ class MainViewModel(
             val cleanDesc = description.trim()
             val cleanLoc = location.trim()
             if (cleanDesc.isEmpty() && mediaUris.isEmpty()) {
-                val err = IllegalArgumentException("Добавьте описание или прикрепите фото/видео")
+                val err = IllegalArgumentException("Добавьте описание или прикрепите фото, видео, аудио или файл")
                 onComplete(Result.failure(err))
                 return@launch
             }
 
             val savedPairs = withContext(Dispatchers.IO) {
                 mediaUris.mapNotNull { uri ->
-                    val isVideo = LocalMediaStorage.isVideoUri(appContext, uri)
-                    val rel = if (isVideo) {
-                        LocalMediaStorage.saveTimelineVideo(appContext, uri)
-                    } else {
-                        LocalMediaStorage.saveTimelinePhoto(appContext, uri)
-                    }
-                    if (rel != null) {
+                    val saved = LocalMediaStorage.saveTimelineMedia(appContext, uri)
+                    if (saved != null) {
+                        val (rel, kind) = saved
                         val file = LocalMediaStorage.resolveStoredFile(appContext, rel)
                         if (file != null) {
-                            rel to TelegramMediaUpload(file = file, isVideo = isVideo)
+                            val tgType = when (kind) {
+                                MediaKind.IMAGE -> TelegramMediaType.PHOTO
+                                MediaKind.VIDEO -> TelegramMediaType.VIDEO
+                                MediaKind.AUDIO -> TelegramMediaType.AUDIO
+                                MediaKind.DOCUMENT -> TelegramMediaType.DOCUMENT
+                            }
+                            rel to TelegramMediaUpload(file = file, mediaType = tgType)
                         } else null
                     } else null
                 }
             }
 
             if (mediaUris.isNotEmpty() && savedPairs.isEmpty()) {
-                val err = IllegalStateException("Не удалось импортировать выбранное фото или видео")
+                val err = IllegalStateException("Не удалось импортировать выбранный медиафайл")
                 _statusBanner.value = err.message
                 onComplete(Result.failure(err))
                 return@launch

@@ -46,11 +46,15 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -555,6 +559,20 @@ private fun ReminderNotificationConfigBlock(
             }
 
             AnimatedVisibility(visible = notifyEnabled) {
+                var hourDraft by remember { mutableStateOf("%02d".format(notifyHour)) }
+                var minuteDraft by remember { mutableStateOf("%02d".format(notifyMinute)) }
+
+                LaunchedEffect(notifyHour) {
+                    if (hourDraft.toIntOrNull() != notifyHour) {
+                        hourDraft = "%02d".format(notifyHour)
+                    }
+                }
+                LaunchedEffect(notifyMinute) {
+                    if (minuteDraft.toIntOrNull() != notifyMinute) {
+                        minuteDraft = "%02d".format(notifyMinute)
+                    }
+                }
+
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         val presets = listOf(9 to 0, 12 to 0, 15 to 0, 18 to 0, 21 to 0)
@@ -570,39 +588,57 @@ private fun ReminderNotificationConfigBlock(
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            TextButton(onClick = { onChangeTime((notifyHour + 23) % 24, notifyMinute) }) {
-                                Text("-1 ч", color = tokens.accent)
-                            }
-                            Text(
-                                text = "%02d:%02d".format(notifyHour, notifyMinute),
-                                style = MaterialTheme.typography.titleMedium.copy(
-                                    fontFamily = MonoTabularFontFamily,
-                                    fontWeight = FontWeight.Bold
-                                ),
-                                color = tokens.textPrimary
-                            )
-                            TextButton(onClick = { onChangeTime((notifyHour + 1) % 24, notifyMinute) }) {
-                                Text("+1 ч", color = tokens.accent)
-                            }
-                        }
-                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            TextButton(onClick = { onChangeTime(notifyHour, (notifyMinute + 55) % 60) }) {
-                                Text("-5 м", color = tokens.textSecondary)
-                            }
-                            TextButton(onClick = { onChangeTime(notifyHour, (notifyMinute + 5) % 60) }) {
-                                Text("+5 м", color = tokens.textSecondary)
-                            }
-                            TextButton(onClick = { onChangeTime(notifyHour, (notifyMinute + 15) % 60) }) {
-                                Text("+15 м", color = tokens.accent)
-                            }
-                        }
+                        OutlinedTextField(
+                            value = hourDraft,
+                            onValueChange = { raw ->
+                                val digits = raw.filter { ch -> ch.isDigit() }.take(2)
+                                hourDraft = digits
+                                digits.toIntOrNull()?.takeIf { it in 0..23 }?.let { h ->
+                                    onChangeTime(h, notifyMinute)
+                                }
+                            },
+                            label = { Text("Часы (0–23)") },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            textStyle = MaterialTheme.typography.titleMedium.copy(
+                                fontFamily = MonoTabularFontFamily,
+                                textAlign = TextAlign.Center
+                            ),
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("${testTagPrefix}_hour_input")
+                        )
+                        Text(
+                            text = ":",
+                            style = MaterialTheme.typography.titleLarge.copy(
+                                fontFamily = MonoTabularFontFamily,
+                                fontWeight = FontWeight.Bold
+                            ),
+                            color = tokens.textSecondary
+                        )
+                        OutlinedTextField(
+                            value = minuteDraft,
+                            onValueChange = { raw ->
+                                val digits = raw.filter { ch -> ch.isDigit() }.take(2)
+                                minuteDraft = digits
+                                digits.toIntOrNull()?.takeIf { it in 0..59 }?.let { m ->
+                                    onChangeTime(notifyHour, m)
+                                }
+                            },
+                            label = { Text("Минуты (0–59)") },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            textStyle = MaterialTheme.typography.titleMedium.copy(
+                                fontFamily = MonoTabularFontFamily,
+                                textAlign = TextAlign.Center
+                            ),
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("${testTagPrefix}_minute_input")
+                        )
                     }
                 }
             }

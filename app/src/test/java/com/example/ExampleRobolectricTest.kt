@@ -715,4 +715,143 @@ class ExampleRobolectricTest {
             com.example.feature.profile.resolveDirectApkOrReleaseUrl("https://github.com/user/main/releases")
         )
     }
+
+    @Test
+    fun mergeKnowledgeNotesAppendsSmallerTextOnNewLineAndUpdatesWikilinks() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        val repo = CommandCenterRepository(db)
+
+        val longId = repo.upsertKnowledgeNote(
+            KnowledgeNoteEntity(
+                title = "Архитектура систем",
+                content = "Большая базовая заметка с подробным описанием принципов проектирования.",
+                sources = "Book A"
+            )
+        )
+        val shortId = repo.upsertKnowledgeNote(
+            KnowledgeNoteEntity(
+                title = "Паттерны",
+                content = "Краткий конспект",
+                sources = "Book B"
+            )
+        )
+        val refId = repo.upsertKnowledgeNote(
+            KnowledgeNoteEntity(
+                title = "Связанная заметка",
+                content = "Смотри также [[Паттерны]] для деталей."
+            )
+        )
+
+        val merged = repo.mergeKnowledgeNotes(shortId, longId)
+        assertTrue(merged != null)
+        assertEquals(longId, merged?.id)
+        assertEquals(
+            "Большая базовая заметка с подробным описанием принципов проектирования.\nКраткий конспект",
+            merged?.content
+        )
+        assertTrue(merged?.sources?.contains("Book A") == true)
+        assertTrue(merged?.sources?.contains("Book B") == true)
+
+        val allNotes = db.knowledgeDao().getAllOnce()
+        assertEquals(2, allNotes.size)
+        assertEquals(null, allNotes.find { it.id == shortId })
+        val updatedRef = allNotes.find { it.id == refId }
+        assertTrue(updatedRef?.content?.contains("[[Архитектура систем]]") == true)
+        db.close()
+    }
+
+    @Test
+    fun mediaKindDetectionTelegramDemotionAndDndPreferencesBackupWork() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+
+        assertEquals(
+            com.example.data.local.MediaKind.AUDIO,
+            com.example.data.local.LocalMediaStorage.detectRefMediaKind("timeline_media/tl_aud_1.mp3")
+        )
+        assertEquals(
+            com.example.data.local.MediaKind.DOCUMENT,
+            com.example.data.local.LocalMediaStorage.detectRefMediaKind("timeline_media/tl_doc_report.pdf")
+        )
+        assertEquals(
+            com.example.data.local.MediaKind.VIDEO,
+            com.example.data.local.LocalMediaStorage.detectRefMediaKind("timeline_photos/vid_clip.mp4")
+        )
+        assertEquals(
+            com.example.data.local.MediaKind.IMAGE,
+            com.example.data.local.LocalMediaStorage.detectRefMediaKind("timeline_photos/tl_pic.jpg")
+        )
+
+        val fakeAudioFile = java.io.File(context.cacheDir, "fake_photo_not_image.mp3").apply {
+            writeBytes(byteArrayOf(0x49, 0x44, 0x33, 0x03))
+        }
+        val audioType = com.example.core.network.TelegramBotClient.resolveEffectiveMediaType(
+            com.example.core.network.TelegramMediaUpload(
+                file = fakeAudioFile,
+                mediaType = com.example.core.network.TelegramMediaType.PHOTO
+            )
+        )
+        assertEquals(com.example.core.network.TelegramMediaType.AUDIO, audioType)
+        fakeAudioFile.delete()
+
+        val docTaggedAsPhoto = java.io.File(context.cacheDir, "fake_doc_tagged_as_photo.pdf").apply {
+            writeBytes(byteArrayOf(0x25, 0x50, 0x44, 0x46))
+        }
+        val demotedDocType = com.example.core.network.TelegramBotClient.resolveEffectiveMediaType(
+            com.example.core.network.TelegramMediaUpload(
+                file = docTaggedAsPhoto,
+                mediaType = com.example.core.network.TelegramMediaType.PHOTO
+            )
+        )
+        assertEquals(com.example.core.network.TelegramMediaType.DOCUMENT, demotedDocType)
+        docTaggedAsPhoto.delete()
+
+        val db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        val prefs = com.example.data.preferences.UserPreferencesRepository(context)
+        val backup = com.example.data.backup.BackupManager(context, db, prefs)
+
+        prefs.updateFocusSettings(
+            com.example.core.model.FocusSettings(
+                dailyGoalMinutes = 90,
+                doNotDisturbInFocus = true
+            )
+        )
+        prefs.updateNotifications(
+            com.example.core.model.NotificationSettings(
+                enabled = true,
+                reminderHour = 8,
+                reminderMinute = 15,
+                quietHoursEnabled = true,
+                quietStartHour = 22,
+                quietStartMinute = 30,
+                quietEndHour = 7,
+                quietEndMinute = 45,
+                vibrateEnabled = false,
+                highPriorityEnabled = false,
+                taskRemindersEnabled = false
+            )
+        )
+
+        val snap = backup.buildFullJsonSnapshot(includePhotoBase64 = false)
+        prefs.updateFocusSettings(com.example.core.model.FocusSettings(doNotDisturbInFocus = false))
+        prefs.updateNotifications(com.example.core.model.NotificationSettings())
+        backup.restoreFromJson(snap)
+
+        val restoredFocus = prefs.focusSettingsFlow.first()
+        val restoredNotif = prefs.notificationSettingsFlow.first()
+        assertEquals(true, restoredFocus.doNotDisturbInFocus)
+        assertEquals(true, restoredNotif.quietHoursEnabled)
+        assertEquals(22, restoredNotif.quietStartHour)
+        assertEquals(30, restoredNotif.quietStartMinute)
+        assertEquals(7, restoredNotif.quietEndHour)
+        assertEquals(45, restoredNotif.quietEndMinute)
+        assertEquals(false, restoredNotif.vibrateEnabled)
+        assertEquals(false, restoredNotif.highPriorityEnabled)
+        assertEquals(false, restoredNotif.taskRemindersEnabled)
+        db.close()
+    }
 }

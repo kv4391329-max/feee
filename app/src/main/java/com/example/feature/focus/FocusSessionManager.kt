@@ -45,7 +45,8 @@ data class FocusUiState(
     val isActive: Boolean = false,
     val startTimeMillis: Long = 0L,
     val elapsedSeconds: Long = 0L,
-    val lastCompletionMessage: String? = null
+    val lastCompletionMessage: String? = null,
+    val doNotDisturbActive: Boolean = false
 )
 
 class FocusSessionManager(
@@ -66,6 +67,8 @@ class FocusSessionManager(
     private var timerJob: Job? = null
     private var activePresetId: String = "graphite_lavender"
     private var stopOnMinimize: Boolean = true
+    private var doNotDisturbInFocus: Boolean = false
+    private var previousInterruptionFilter: Int? = null
     private var screenOffRegistered = false
 
     private val screenOffReceiver = object : BroadcastReceiver() {
@@ -80,6 +83,10 @@ class FocusSessionManager(
         scope.launch {
             preferences.focusSettingsFlow.collect { settings ->
                 stopOnMinimize = settings.stopOnMinimize
+                doNotDisturbInFocus = settings.doNotDisturbInFocus
+                if (_state.value.isActive) {
+                    _state.update { it.copy(doNotDisturbActive = settings.doNotDisturbInFocus) }
+                }
             }
         }
 
@@ -130,10 +137,14 @@ class FocusSessionManager(
                 isActive = true,
                 startTimeMillis = now,
                 elapsedSeconds = 0L,
-                lastCompletionMessage = null
+                lastCompletionMessage = null,
+                doNotDisturbActive = doNotDisturbInFocus
             )
         }
 
+        if (doNotDisturbInFocus) {
+            applyFocusDndIfPermitted()
+        }
         runCatching { FocusForegroundService.start(context) }
         registerScreenOffReceiver()
 
@@ -173,6 +184,7 @@ class FocusSessionManager(
         timerJob?.cancel()
         timerJob = null
         clearCheckpoint()
+        restoreFocusDndIfNeeded()
         unregisterScreenOffReceiver()
         runCatching { FocusForegroundService.stop(context) }
 
@@ -191,7 +203,8 @@ class FocusSessionManager(
                 isActive = false,
                 startTimeMillis = 0L,
                 elapsedSeconds = 0L,
-                lastCompletionMessage = message
+                lastCompletionMessage = message,
+                doNotDisturbActive = false
             )
         }
         _events.tryEmit(message)
@@ -216,6 +229,27 @@ class FocusSessionManager(
 
     fun clearCompletionMessage() {
         _state.update { it.copy(lastCompletionMessage = null) }
+    }
+
+    private fun applyFocusDndIfPermitted() {
+        runCatching {
+            val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            if (nm.isNotificationPolicyAccessGranted) {
+                previousInterruptionFilter = nm.currentInterruptionFilter
+                nm.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_PRIORITY)
+            }
+        }
+    }
+
+    private fun restoreFocusDndIfNeeded() {
+        val prev = previousInterruptionFilter ?: return
+        previousInterruptionFilter = null
+        runCatching {
+            val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            if (nm.isNotificationPolicyAccessGranted) {
+                nm.setInterruptionFilter(prev)
+            }
+        }
     }
 
     private fun registerScreenOffReceiver() {

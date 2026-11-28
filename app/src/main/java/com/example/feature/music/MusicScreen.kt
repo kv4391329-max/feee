@@ -105,8 +105,10 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.lerp
+import androidx.compose.ui.graphics.graphicsLayer
+import kotlin.math.roundToInt
 import coil.compose.AsyncImage
 import com.example.MusicLibraryUiState
 import com.example.core.designsystem.EmptyStateCard
@@ -173,19 +175,20 @@ fun MusicScreen(
     var showMultiAddSheet by remember { mutableStateOf(false) }
     var multiAddSearchQuery by remember { mutableStateOf("") }
 
-    // Smooth shrink-to-pill collapse state (no fade-out)
+    // Smooth drag-down dismiss for the floating Music popup (no layout swap ghosting)
     var rawDragOffsetY by remember { mutableFloatStateOf(0f) }
     var isDraggingDown by remember { mutableStateOf(false) }
-    var isCollapsingToPill by remember { mutableStateOf(false) }
-    val dismissThresholdPx = with(density) { 120.dp.toPx() }
-    val triggerCollapse: () -> Unit = {
-        if (onClose != null && !isCollapsingToPill) {
-            isCollapsingToPill = true
+    var dismissDispatched by remember { mutableStateOf(false) }
+    val dismissThresholdPx = with(density) { 125.dp.toPx() }
+    val triggerDismiss: () -> Unit = {
+        if (onClose != null && !dismissDispatched) {
+            dismissDispatched = true
+            onClose.invoke()
         }
     }
 
     BackHandler(enabled = onClose != null) {
-        triggerCollapse()
+        triggerDismiss()
     }
 
     // Real-time audio envelope state (runs frame loop ONLY while playing to save CPU/battery)
@@ -270,53 +273,43 @@ fun MusicScreen(
         activePl?.name ?: tr(lang, "Все треки (${library.tracks.size})", "All tracks (${library.tracks.size})")
     }
 
+    val animatedDragY by animateFloatAsState(
+        targetValue = if (isDraggingDown) rawDragOffsetY else 0f,
+        animationSpec = tween(if (isDraggingDown) 0 else 220),
+        label = "music_popup_drag_y"
+    )
+    val dragProgress = (animatedDragY / (dismissThresholdPx * 2.4f)).coerceIn(0f, 0.35f)
+
     BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
-            .windowInsetsPadding(WindowInsets.safeDrawing),
-        contentAlignment = Alignment.BottomCenter
+            .windowInsetsPadding(WindowInsets.safeDrawing)
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+        contentAlignment = Alignment.Center
     ) {
-        val fullHeightDp = maxHeight
-        val maxHeightPx = with(density) { fullHeightDp.toPx() }.coerceAtLeast(300f)
-        val targetCollapse = if (isCollapsingToPill) 1f else (rawDragOffsetY / (maxHeightPx * 0.7f)).coerceIn(0f, 0.72f)
-        val collapseFraction by animateFloatAsState(
-            targetValue = targetCollapse,
-            animationSpec = tween(if (isDraggingDown && !isCollapsingToPill) 0 else 220),
-            label = "music_collapse_fraction",
-            finishedListener = { finalVal ->
-                if (isCollapsingToPill && finalVal >= 0.99f) {
-                    isCollapsingToPill = false
-                    rawDragOffsetY = 0f
-                    onClose?.invoke()
-                }
-            }
-        )
-        val currentHeight = lerp(fullHeightDp, 56.dp, collapseFraction)
-        val currentHorizontalPad = 12.dp * collapseFraction
-        val currentBottomPad = 8.dp * collapseFraction
-        val currentCornerRadius = 15.dp * collapseFraction
-
-        Box(
+        val isWidePopup = maxWidth >= 780.dp
+        Surface(
+            shape = RoundedCornerShape(28.dp),
+            color = tokens.glassSurfaceElevated.copy(alpha = 0.94f),
+            border = BorderStroke(1.dp, tokens.glassBorder),
+            shadowElevation = 20.dp,
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = currentHorizontalPad)
-                .padding(bottom = currentBottomPad)
-                .height(currentHeight)
-                .clip(RoundedCornerShape(currentCornerRadius))
-                .then(
-                    if (collapseFraction > 0.02f) {
-                        Modifier.background(tokens.glassSurfaceElevated)
-                    } else {
-                        Modifier
-                    }
-                )
+                .fillMaxSize()
+                .widthIn(max = 1240.dp)
+                .offset { IntOffset(0, animatedDragY.roundToInt()) }
+                .graphicsLayer {
+                    val s = 1f - dragProgress * 0.14f
+                    scaleX = s
+                    scaleY = s
+                    alpha = 1f - dragProgress * 0.45f
+                }
                 .pointerInput(onClose) {
                     detectVerticalDragGestures(
                         onDragStart = { isDraggingDown = true },
                         onDragEnd = {
                             isDraggingDown = false
                             if (rawDragOffsetY >= dismissThresholdPx && onClose != null) {
-                                isCollapsingToPill = true
+                                triggerDismiss()
                             } else {
                                 rawDragOffsetY = 0f
                             }
@@ -332,24 +325,13 @@ fun MusicScreen(
                             }
                         }
                     )
-                },
-            contentAlignment = Alignment.Center
+                }
+                .testTag("music_popup_container")
         ) {
-            if (collapseFraction >= 0.52f) {
-                MiniPlayerBar(
-                    playerState = playerState,
-                    onTogglePlayPause = { musicController.togglePlayPause() },
-                    onNext = { musicController.next() },
-                    onOpenMusic = { isCollapsingToPill = false; rawDragOffsetY = 0f },
-                    onDismiss = { triggerCollapse() },
-                    modifier = Modifier.fillMaxSize()
-                )
-            } else {
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
-                .widthIn(max = 1280.dp)
-                .padding(horizontal = 20.dp, vertical = 10.dp)
+                .padding(horizontal = if (isWidePopup) 22.dp else 16.dp, vertical = 12.dp)
         ) {
             val isWideSplit = maxWidth >= 820.dp
             val compactArtSize = (maxHeight * 0.28f).coerceIn(156.dp, 240.dp)
@@ -386,14 +368,14 @@ fun MusicScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         IconButton(
-                            onClick = { triggerCollapse() },
+                            onClick = { triggerDismiss() },
                             modifier = Modifier
                                 .size(48.dp)
                                 .testTag("music_close_button")
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.KeyboardArrowDown,
-                                contentDescription = tr("Свернуть музыку", "Collapse music"),
+                                contentDescription = tr("Закрыть музыку", "Close music"),
                                 tint = tokens.textPrimary,
                                 modifier = Modifier.size(28.dp)
                             )
@@ -846,7 +828,6 @@ fun MusicScreen(
             }
             }
         }
-            }
         }
     }
 
