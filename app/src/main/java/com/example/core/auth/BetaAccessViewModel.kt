@@ -3,8 +3,8 @@ package com.example.core.auth
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -13,144 +13,164 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 class BetaAccessViewModel(
-    private val repository: BetaAccessRepository,
-    private val currentUserId: String,
-    private val userEmail: String?
+    private val repository: BetaAccessRepository
 ) : ViewModel() {
 
+    private var activeSession: BetaSession? = repository.getSavedSession()
+
     private val _status = MutableStateFlow<BetaAccessStatus>(
-        BetaAccessStatus.Checking(uid = currentUserId, email = userEmail)
+        activeSession?.let { BetaAccessStatus.Checking(email = it.email) }
+            ?: BetaAccessStatus.Unauthenticated
     )
     val status: StateFlow<BetaAccessStatus> = _status.asStateFlow()
 
-    @Volatile
-    private var latestDoc: BetaAccessParsedDoc? = null
+    private val _isSigningIn = MutableStateFlow(false)
+    val isSigningIn: StateFlow<Boolean> = _isSigningIn.asStateFlow()
+
+    private val _signInError = MutableStateFlow<String?>(null)
+    val signInError: StateFlow<String?> = _signInError.asStateFlow()
+
+    private var verificationJob: Job? = null
+    private var expiryJob: Job? = null
+    private var consecutiveNetworkErrors = 0
 
     init {
-        startRealtimeObservation()
-        startPeriodicVerification()
-        startExpiryWatcher()
+        if (activeSession != null) {
+            startWatchers()
+        }
     }
 
-    private fun startRealtimeObservation() {
+    fun signIn(email: String, password: String) {
+        if (_isSigningIn.value) return
+        val cleanEmail = email.trim().lowercase()
+        val cleanPassword = password.trim()
+        if (cleanEmail.isEmpty() || cleanPassword.isEmpty()) {
+            _signInError.value = "Введите email и пароль."
+            return
+        }
+
         viewModelScope.launch {
-            repository.observeBetaAccess(currentUserId).collect { result ->
-                result.onSuccess { doc ->
-                    latestDoc = doc
-                    applyEvaluatedDoc(doc)
-                }.onFailure { err ->
-                    val root = generateSequence(err) { it.cause }
-                        .filterIsInstance<FirebaseFirestoreException>()
-                        .firstOrNull() ?: err
-                    Log.w(TAG, "Realtime beta access listener error", root)
-                    val current = _status.value
-                    val isPermissionDenied = (root as? FirebaseFirestoreException)?.code ==
-                        FirebaseFirestoreException.Code.PERMISSION_DENIED
-                    if (isPermissionDenied) {
-                        _status.value = BetaAccessStatus.Blocked(
-                            uid = currentUserId,
-                            email = userEmail,
-                            reason = "Нет разрешения на чтение статуса доступа."
-                        )
-                    } else if (current !is BetaAccessStatus.Granted) {
-                        _status.value = BetaAccessStatus.Error(
-                            uid = currentUserId,
-                            email = userEmail,
-                            message = root.localizedMessage ?: "Не удалось проверить доступ к бета-версии."
-                        )
+            _isSigningIn.value = true
+            _signInError.value = null
+            val result = repository.signInWithEmailAndPassword(cleanEmail, cleanPassword)
+            _isSigningIn.value = false
+
+            result.onSuccess { evaluated ->
+                when (evaluated) {
+                    is BetaAccessStatus.Granted -> {
+                        activeSession = repository.getSavedSession()
+                        consecutiveNetworkErrors = 0
+                        _status.value = evaluated
+                        startWatchers()
+                    }
+                    is BetaAccessStatus.NoAccess -> {
+                        _signInError.value = "Доступ для $cleanEmail не найден в GitHub (или пароль удалён)."
+                    }
+                    is BetaAccessStatus.Blocked -> {
+                        _signInError.value = evaluated.reason?.takeIf { it.isNotBlank() }
+                            ?: "Доступ отключён администратором (active = false)."
+                    }
+                    is BetaAccessStatus.Expired -> {
+                        _signInError.value = "Срок действия доступа истёк."
+                    }
+                    is BetaAccessStatus.Error -> {
+                        _signInError.value = evaluated.message
+                    }
+                    BetaAccessStatus.Unauthenticated,
+                    is BetaAccessStatus.Checking -> {
+                        _signInError.value = "Не удалось подтвердить учётные данные."
                     }
                 }
+            }.onFailure { err ->
+                if (err is CancellationException) throw err
+                Log.w(TAG, "GitHub beta sign-in failed", err)
+                _signInError.value = err.localizedMessage
+                    ?: "Не удалось подключиться к GitHub для проверки доступа."
             }
         }
     }
 
-    private fun startPeriodicVerification() {
-        viewModelScope.launch {
-            // Immediate server check on startup, then every 60s during active app usage
-            recheckFromServer(showLoading = false)
-            while (isActive) {
-                delay(SERVER_RECHECK_INTERVAL_MS)
-                recheckFromServer(showLoading = false)
-            }
-        }
-    }
-
-    private fun startExpiryWatcher() {
-        viewModelScope.launch {
-            while (isActive) {
-                delay(EXPIRY_TICK_MS)
-                val doc = latestDoc
-                if (doc != null) {
-                    applyEvaluatedDoc(doc)
-                } else {
-                    val current = _status.value
-                    if (current is BetaAccessStatus.Granted &&
-                        System.currentTimeMillis() >= current.expiresAtMillis
-                    ) {
-                        _status.value = BetaAccessStatus.Expired(
-                            uid = currentUserId,
-                            email = userEmail,
-                            expiredAtMillis = current.expiresAtMillis
-                        )
-                    }
-                }
-            }
-        }
+    fun clearSignInError() {
+        _signInError.value = null
     }
 
     fun recheckNow(showLoading: Boolean = true) {
+        val session = activeSession ?: return
         viewModelScope.launch {
-            recheckFromServer(showLoading = showLoading)
+            recheckFromGitHub(session = session, showLoading = showLoading)
         }
     }
 
-    private suspend fun recheckFromServer(showLoading: Boolean) {
-        if (showLoading && _status.value !is BetaAccessStatus.Granted) {
-            _status.value = BetaAccessStatus.Checking(uid = currentUserId, email = userEmail)
+    fun signOut() {
+        verificationJob?.cancel()
+        expiryJob?.cancel()
+        verificationJob = null
+        expiryJob = null
+        consecutiveNetworkErrors = 0
+        activeSession = null
+        repository.clearSession()
+        _signInError.value = null
+        _status.value = BetaAccessStatus.Unauthenticated
+    }
+
+    private fun startWatchers() {
+        verificationJob?.cancel()
+        expiryJob?.cancel()
+
+        verificationJob = viewModelScope.launch {
+            val initialSession = activeSession ?: return@launch
+            recheckFromGitHub(session = initialSession, showLoading = false)
+            while (isActive) {
+                delay(SERVER_RECHECK_INTERVAL_MS)
+                val session = activeSession ?: break
+                recheckFromGitHub(session = session, showLoading = false)
+            }
         }
-        val result = repository.verifyAccessFromServer(currentUserId)
-        result.onSuccess { doc ->
-            latestDoc = doc
-            applyEvaluatedDoc(doc)
-        }.onFailure { err ->
-            if (err is CancellationException) throw err
-            val firestoreErr = generateSequence(err) { it.cause }
-                .filterIsInstance<FirebaseFirestoreException>()
-                .firstOrNull()
-            if (firestoreErr?.code == FirebaseFirestoreException.Code.PERMISSION_DENIED) {
-                _status.value = BetaAccessStatus.Blocked(
-                    uid = currentUserId,
-                    email = userEmail,
-                    reason = "Доступ отклонён сервером."
-                )
-            } else if (_status.value !is BetaAccessStatus.Granted) {
-                val doc = latestDoc
-                if (doc != null && !doc.isFromCache) {
-                    applyEvaluatedDoc(doc)
-                } else {
-                    _status.value = BetaAccessStatus.Error(
-                        uid = currentUserId,
-                        email = userEmail,
-                        message = err.localizedMessage ?: "Проверьте подключение к интернету."
+
+        expiryJob = viewModelScope.launch {
+            while (isActive) {
+                delay(EXPIRY_TICK_MS)
+                val current = _status.value
+                val exp = (current as? BetaAccessStatus.Granted)?.expiresAtMillis
+                if (exp != null && System.currentTimeMillis() >= exp) {
+                    _status.value = BetaAccessStatus.Expired(
+                        email = current.email,
+                        expiredAtMillis = exp
                     )
                 }
             }
         }
     }
 
-    private fun applyEvaluatedDoc(doc: BetaAccessParsedDoc) {
-        val next = evaluateBetaAccess(
-            authUid = currentUserId,
-            email = userEmail,
-            parsed = doc,
-            nowMillis = System.currentTimeMillis()
-        )
-        _status.value = next
+    private suspend fun recheckFromGitHub(session: BetaSession, showLoading: Boolean) {
+        if (showLoading && _status.value !is BetaAccessStatus.Granted) {
+            _status.value = BetaAccessStatus.Checking(email = session.email)
+        }
+        val result = repository.verifyFromGitHub(session.email, session.passwordSha256)
+        result.onSuccess { evaluated ->
+            consecutiveNetworkErrors = 0
+            // Apply immediately: if deleted, password removed/changed, active=false, or expired -> user is kicked out
+            _status.value = evaluated
+        }.onFailure { err ->
+            if (err is CancellationException) throw err
+            Log.w(TAG, "GitHub beta recheck failed", err)
+            consecutiveNetworkErrors += 1
+            if (_status.value !is BetaAccessStatus.Granted ||
+                consecutiveNetworkErrors >= MAX_OFFLINE_RETRIES
+            ) {
+                _status.value = BetaAccessStatus.Error(
+                    email = session.email,
+                    message = err.localizedMessage
+                        ?: "Нет связи с GitHub для подтверждения доступа. Проверьте интернет."
+                )
+            }
+        }
     }
 
     private companion object {
         const val TAG = "BetaAccessVM"
-        const val SERVER_RECHECK_INTERVAL_MS = 60_000L
+        const val SERVER_RECHECK_INTERVAL_MS = 15_000L
         const val EXPIRY_TICK_MS = 10_000L
+        const val MAX_OFFLINE_RETRIES = 3
     }
 }

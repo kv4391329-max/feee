@@ -1,21 +1,14 @@
 package com.example.core.auth
 
-import android.app.Activity
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Context
-import android.util.Log
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
@@ -23,173 +16,65 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Login
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.Block
-import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.Email
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.VerifiedUser
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.rounded.WifiOff
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.credentials.ClearCredentialStateRequest
-import androidx.credentials.CredentialManager
-import androidx.credentials.CustomCredential
-import androidx.credentials.GetCredentialRequest
-import androidx.credentials.exceptions.GetCredentialCancellationException
-import com.example.R
 import com.example.core.designsystem.GlassButton
 import com.example.core.designsystem.GlassCard
 import com.example.core.designsystem.LocalMcTheme
 import com.example.core.designsystem.MonoTabularFontFamily
-import com.google.android.libraries.identity.googleid.GetGoogleIdOption
-import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
-import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
-import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential.Companion.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL
-import com.google.firebase.Firebase
-import com.google.firebase.auth.GoogleAuthProvider
-import com.google.firebase.auth.auth
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.tasks.await
-import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-fun attemptAutoSignIn(
-    context: Context,
-    credentialManager: CredentialManager,
-    onAuthSuccess: () -> Unit,
-    onUnauthenticated: () -> Unit,
-    scope: CoroutineScope
-) {
-    if (Firebase.auth.currentUser != null) {
-        onAuthSuccess()
-        return
-    }
-    val clientId = try {
-        context.getString(R.string.default_web_client_id)
-    } catch (_: Exception) {
-        onUnauthenticated()
-        return
-    }
-    val googleIdOption = GetGoogleIdOption.Builder()
-        .setFilterByAuthorizedAccounts(true)
-        .setServerClientId(clientId)
-        .setAutoSelectEnabled(true)
-        .build()
-    val request = GetCredentialRequest.Builder()
-        .addCredentialOption(googleIdOption)
-        .build()
-    scope.launch {
-        try {
-            val cred = credentialManager.getCredential(context, request).credential
-            if (cred is CustomCredential && cred.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
-                val token = GoogleIdTokenCredential.createFrom(cred.data).idToken
-                Firebase.auth.signInWithCredential(GoogleAuthProvider.getCredential(token, null)).await()
-                onAuthSuccess()
-            } else {
-                onUnauthenticated()
-            }
-        } catch (_: Exception) {
-            onUnauthenticated()
-        }
-    }
-}
-
-fun onGoogleSignInClicked(
-    context: Context,
-    credentialManager: CredentialManager,
-    onAuthSuccess: () -> Unit,
-    onAuthError: (String) -> Unit,
-    scope: CoroutineScope,
-    onAuthCancelled: () -> Unit = {}
-) {
-    val clientId = try {
-        context.getString(R.string.default_web_client_id)
-    } catch (_: Exception) {
-        onAuthError("Не найдена конфигурация Google Sign-In (default_web_client_id).")
-        return
-    }
-    val signInOption = GetSignInWithGoogleOption.Builder(serverClientId = clientId).build()
-    val request = GetCredentialRequest.Builder()
-        .addCredentialOption(signInOption)
-        .build()
-    scope.launch {
-        try {
-            val activityContext = context as? Activity ?: context
-            val cred = credentialManager.getCredential(activityContext, request).credential
-            if (cred is CustomCredential && cred.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
-                val token = GoogleIdTokenCredential.createFrom(cred.data).idToken
-                Firebase.auth.signInWithCredential(GoogleAuthProvider.getCredential(token, null)).await()
-                onAuthSuccess()
-            } else {
-                onAuthError("Неподдерживаемый тип учётных данных.")
-            }
-        } catch (e: GetCredentialCancellationException) {
-            Log.w("Auth", "Google Sign-In cancelled or dismissed: ${e.message}", e)
-            onAuthCancelled()
-        } catch (e: Exception) {
-            Log.e("Auth", "Google Sign-In failed", e)
-            onAuthError(e.localizedMessage ?: "Не удалось выполнить вход через Google.")
-        }
-    }
-}
-
-fun signOutBetaSession(
-    credentialManager: CredentialManager,
-    scope: CoroutineScope,
-    onSignOutComplete: () -> Unit = {}
-) {
-    scope.launch {
-        withContext(NonCancellable) {
-            try {
-                credentialManager.clearCredentialState(ClearCredentialStateRequest())
-            } catch (e: Exception) {
-                Log.w("Auth", "Failed to clear credential state: ${e.message}")
-            } finally {
-                Firebase.auth.signOut()
-                onSignOutComplete()
-            }
-        }
-    }
-}
-
 @Composable
 fun BetaAuthScreen(
-    onAuthSuccess: () -> Unit,
+    isLoading: Boolean,
+    errorMessage: String?,
+    onSignIn: (email: String, password: String) -> Unit,
+    onClearError: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val context = LocalContext.current
     val tokens = LocalMcTheme.current
-    val scope = rememberCoroutineScope()
-    val credentialManager = remember(context) { CredentialManager.create(context) }
-
-    var isLoading by remember { mutableStateOf(false) }
-    var errorMessage by remember { mutableStateOf<String?>(null) }
+    var email by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
+    var passwordVisible by remember { mutableStateOf(false) }
 
     Box(
         modifier = modifier
@@ -204,6 +89,7 @@ fun BetaAuthScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .widthIn(max = 460.dp)
+                .verticalScroll(rememberScrollState())
         ) {
             Column(
                 verticalArrangement = Arrangement.spacedBy(16.dp),
@@ -246,9 +132,74 @@ fun BetaAuthScreen(
                 }
 
                 Text(
-                    text = "Войдите через Google, чтобы подтвердить UID тестировщика и проверить активное разрешение на доступ к бета-версии.",
+                    text = "Введите email и пароль тестировщика для проверки активного доступа.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = tokens.textSecondary
+                )
+
+                OutlinedTextField(
+                    value = email,
+                    onValueChange = {
+                        email = it
+                        if (!errorMessage.isNullOrBlank()) onClearError()
+                    },
+                    label = { Text("Email") },
+                    placeholder = { Text("tester@example.com") },
+                    leadingIcon = {
+                        Icon(Icons.Rounded.Email, contentDescription = null)
+                    },
+                    singleLine = true,
+                    enabled = !isLoading,
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Email,
+                        imeAction = ImeAction.Next
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("beta_email_input")
+                )
+
+                OutlinedTextField(
+                    value = password,
+                    onValueChange = {
+                        password = it
+                        if (!errorMessage.isNullOrBlank()) onClearError()
+                    },
+                    label = { Text("Пароль") },
+                    leadingIcon = {
+                        Icon(Icons.Rounded.Lock, contentDescription = null)
+                    },
+                    trailingIcon = {
+                        IconButton(onClick = { passwordVisible = !passwordVisible }) {
+                            Icon(
+                                imageVector = if (passwordVisible) {
+                                    Icons.Rounded.VisibilityOff
+                                } else {
+                                    Icons.Rounded.Visibility
+                                },
+                                contentDescription = if (passwordVisible) "Скрыть пароль" else "Показать пароль"
+                            )
+                        }
+                    },
+                    singleLine = true,
+                    enabled = !isLoading,
+                    visualTransformation = if (passwordVisible) {
+                        VisualTransformation.None
+                    } else {
+                        PasswordVisualTransformation()
+                    },
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Password,
+                        imeAction = ImeAction.Done
+                    ),
+                    keyboardActions = KeyboardActions(
+                        onDone = {
+                            if (!isLoading) onSignIn(email, password)
+                        }
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("beta_password_input")
                 )
 
                 if (!errorMessage.isNullOrBlank()) {
@@ -259,7 +210,7 @@ fun BetaAuthScreen(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(
-                            text = errorMessage.orEmpty(),
+                            text = errorMessage,
                             style = MaterialTheme.typography.bodyMedium,
                             color = tokens.danger,
                             modifier = Modifier.padding(12.dp)
@@ -268,35 +219,18 @@ fun BetaAuthScreen(
                 }
 
                 GlassButton(
-                    text = if (isLoading) "Выполняется вход..." else "Войти через Google",
+                    text = if (isLoading) "Проверка доступа..." else "Войти",
                     icon = Icons.AutoMirrored.Rounded.Login,
                     onClick = {
                         if (!isLoading) {
-                            isLoading = true
-                            errorMessage = null
-                            onGoogleSignInClicked(
-                                context = context,
-                                credentialManager = credentialManager,
-                                onAuthSuccess = {
-                                    isLoading = false
-                                    onAuthSuccess()
-                                },
-                                onAuthError = { msg ->
-                                    isLoading = false
-                                    errorMessage = msg
-                                },
-                                scope = scope,
-                                onAuthCancelled = {
-                                    isLoading = false
-                                }
-                            )
+                            onSignIn(email, password)
                         }
                     },
                     primary = true,
                     enabled = !isLoading,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .testTag("beta_google_signin_button")
+                        .testTag("beta_signin_button")
                 )
 
                 Text(
@@ -316,19 +250,8 @@ fun BetaAccessStatusScreen(
     onSignOut: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val context = LocalContext.current
     val tokens = LocalMcTheme.current
-    var copiedNotice by remember { mutableStateOf(false) }
 
-    val uid = when (status) {
-        is BetaAccessStatus.Checking -> status.uid
-        is BetaAccessStatus.NoAccess -> status.uid
-        is BetaAccessStatus.Blocked -> status.uid
-        is BetaAccessStatus.Expired -> status.uid
-        is BetaAccessStatus.Error -> status.uid
-        is BetaAccessStatus.Granted -> status.uid
-        BetaAccessStatus.Unauthenticated -> ""
-    }
     val email = when (status) {
         is BetaAccessStatus.Checking -> status.email
         is BetaAccessStatus.NoAccess -> status.email
@@ -336,14 +259,7 @@ fun BetaAccessStatusScreen(
         is BetaAccessStatus.Expired -> status.email
         is BetaAccessStatus.Error -> status.email
         is BetaAccessStatus.Granted -> status.email
-        BetaAccessStatus.Unauthenticated -> null
-    }
-
-    fun copyUid() {
-        if (uid.isBlank()) return
-        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return
-        cm.setPrimaryClip(ClipData.newPlainText("Firebase UID", uid))
-        copiedNotice = true
+        BetaAccessStatus.Unauthenticated -> ""
     }
 
     Box(
@@ -383,7 +299,7 @@ fun BetaAccessStatusScreen(
                                     color = tokens.textPrimary
                                 )
                                 Text(
-                                    text = "Сверяем UID, статус active и срок действия expiresAt",
+                                    text = "Сверяем статус доступа в конфигурации GitHub",
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = tokens.textSecondary
                                 )
@@ -420,7 +336,7 @@ fun BetaAccessStatusScreen(
                             text = if (expiredLabel != null) {
                                 "Срок действия вашего бета-доступа завершился $expiredLabel. Обратитесь к администратору для продления."
                             } else {
-                                "Срок действия разрешения (expiresAt) не задан или уже истёк."
+                                "Срок действия разрешения (expiresAt) уже истёк."
                             },
                             style = MaterialTheme.typography.bodyMedium,
                             color = tokens.textSecondary
@@ -432,10 +348,10 @@ fun BetaAccessStatusScreen(
                             icon = Icons.Rounded.Lock,
                             tint = tokens.accent,
                             kicker = "BETA ACCESS REQUIRED",
-                            title = "Бета-доступ не активирован"
+                            title = "Доступ не найден или удалён"
                         )
                         Text(
-                            text = "Для этого аккаунта ещё не создано активное разрешение в базе бета-тестирования. Передайте свой UID администратору для активации.",
+                            text = "Запись или пароль для этого email отсутствует в конфигурации бета-тестирования. Обратитесь к администратору.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = tokens.textSecondary
                         )
@@ -458,7 +374,7 @@ fun BetaAccessStatusScreen(
                     else -> Unit
                 }
 
-                if (uid.isNotBlank()) {
+                if (email.isNotBlank()) {
                     Surface(
                         shape = RoundedCornerShape(14.dp),
                         color = tokens.cardSurfaceElevated,
@@ -466,41 +382,23 @@ fun BetaAccessStatusScreen(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
                             modifier = Modifier.padding(14.dp)
                         ) {
-                            if (!email.isNullOrBlank()) {
-                                Text(
-                                    text = email,
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = tokens.textPrimary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
                             Text(
-                                text = "UID: $uid",
-                                style = MaterialTheme.typography.labelSmall.copy(
+                                text = "Аккаунт тестировщика",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = tokens.textMuted
+                            )
+                            Text(
+                                text = email,
+                                style = MaterialTheme.typography.labelLarge.copy(
                                     fontFamily = MonoTabularFontFamily
                                 ),
-                                color = tokens.textSecondary
+                                color = tokens.textPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
-                            if (status !is BetaAccessStatus.Checking) {
-                                OutlinedButton(
-                                    onClick = ::copyUid,
-                                    modifier = Modifier
-                                        .padding(top = 4.dp)
-                                        .testTag("beta_copy_uid_button")
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.ContentCopy,
-                                        contentDescription = "Копировать UID",
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                    Spacer(Modifier.size(8.dp))
-                                    Text(if (copiedNotice) "UID скопирован" else "Копировать UID")
-                                }
-                            }
                         }
                     }
                 }
@@ -541,8 +439,8 @@ fun BetaAccessStatusScreen(
 
 @Composable
 private fun AccessHeader(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    tint: androidx.compose.ui.graphics.Color,
+    icon: ImageVector,
+    tint: Color,
     kicker: String,
     title: String
 ) {

@@ -467,117 +467,96 @@ class ExampleRobolectricTest {
     }
 
     @Test
-    fun evaluateBetaAccessEnforcesUidActiveAndExpiry() {
+    fun evaluateGitHubBetaAccessEnforcesEmailPasswordActiveAndExpiry() {
         val now = 1_750_000_000_000L
-        val uid = "tester_uid_123"
         val email = "tester@example.com"
+        val pass = "secret123"
+        val passHash = com.example.core.auth.sha256Hex(pass)
 
-        val granted = com.example.core.auth.evaluateBetaAccess(
-            authUid = uid,
+        val json = """
+            {
+              "testers": [
+                {
+                  "email": "Tester@Example.com",
+                  "password": "secret123",
+                  "active": true
+                },
+                {
+                  "email": "inactive@example.com",
+                  "password": "p1",
+                  "active": false,
+                  "reason": "Доступ отозван"
+                },
+                {
+                  "email": "deletedpass@example.com",
+                  "active": true
+                },
+                {
+                  "email": "expired@example.com",
+                  "password": "p2",
+                  "active": true,
+                  "expiresAt": ${now - 1000L}
+                }
+              ]
+            }
+        """.trimIndent()
+
+        val parsed = com.example.core.auth.parseGitHubBetaAccessJson(json)
+        assertEquals(4, parsed.size)
+
+        val granted = com.example.core.auth.evaluateGitHubBetaAccess(
             email = email,
-            parsed = com.example.core.auth.BetaAccessParsedDoc(
-                docId = uid,
-                exists = true,
-                docUid = uid,
-                active = true,
-                expiresAtMillis = now + 3_600_000L
-            ),
+            passwordSha256 = passHash,
+            testers = parsed,
             nowMillis = now
         )
         assertTrue(granted is com.example.core.auth.BetaAccessStatus.Granted)
 
-        val grantedManualConsoleDoc = com.example.core.auth.evaluateBetaAccess(
-            authUid = uid,
+        val blockedWrongPass = com.example.core.auth.evaluateGitHubBetaAccess(
             email = email,
-            parsed = com.example.core.auth.BetaAccessParsedDoc(
-                docId = uid,
-                exists = true,
-                docUid = null,
-                active = true,
-                expiresAtMillis = now + 1_000L
-            ),
+            passwordSha256 = com.example.core.auth.sha256Hex("wrong"),
+            testers = parsed,
             nowMillis = now
         )
-        assertTrue(grantedManualConsoleDoc is com.example.core.auth.BetaAccessStatus.Granted)
+        assertTrue(blockedWrongPass is com.example.core.auth.BetaAccessStatus.Blocked)
 
-        val blockedInactive = com.example.core.auth.evaluateBetaAccess(
-            authUid = uid,
-            email = email,
-            parsed = com.example.core.auth.BetaAccessParsedDoc(
-                docId = uid,
-                exists = true,
-                docUid = uid,
-                active = false,
-                expiresAtMillis = now + 3_600_000L,
-                reason = "Доступ отозван"
-            ),
+        val blockedInactive = com.example.core.auth.evaluateGitHubBetaAccess(
+            email = "inactive@example.com",
+            passwordSha256 = com.example.core.auth.sha256Hex("p1"),
+            testers = parsed,
             nowMillis = now
         )
         assertTrue(blockedInactive is com.example.core.auth.BetaAccessStatus.Blocked)
         assertEquals("Доступ отозван", (blockedInactive as com.example.core.auth.BetaAccessStatus.Blocked).reason)
 
-        val blockedUidMismatch = com.example.core.auth.evaluateBetaAccess(
-            authUid = uid,
-            email = email,
-            parsed = com.example.core.auth.BetaAccessParsedDoc(
-                docId = uid,
-                exists = true,
-                docUid = "another_uid",
-                active = true,
-                expiresAtMillis = now + 3_600_000L
-            ),
+        val deletedPass = com.example.core.auth.evaluateGitHubBetaAccess(
+            email = "deletedpass@example.com",
+            passwordSha256 = com.example.core.auth.sha256Hex("any"),
+            testers = parsed,
             nowMillis = now
         )
-        assertTrue(blockedUidMismatch is com.example.core.auth.BetaAccessStatus.Blocked)
+        assertTrue(deletedPass is com.example.core.auth.BetaAccessStatus.NoAccess)
 
-        val expired = com.example.core.auth.evaluateBetaAccess(
-            authUid = uid,
-            email = email,
-            parsed = com.example.core.auth.BetaAccessParsedDoc(
-                docId = uid,
-                exists = true,
-                docUid = uid,
-                active = true,
-                expiresAtMillis = now - 1L
-            ),
+        val expired = com.example.core.auth.evaluateGitHubBetaAccess(
+            email = "expired@example.com",
+            passwordSha256 = com.example.core.auth.sha256Hex("p2"),
+            testers = parsed,
             nowMillis = now
         )
         assertTrue(expired is com.example.core.auth.BetaAccessStatus.Expired)
 
-        val expiredMissingTimestamp = com.example.core.auth.evaluateBetaAccess(
-            authUid = uid,
-            email = email,
-            parsed = com.example.core.auth.BetaAccessParsedDoc(
-                docId = uid,
-                exists = true,
-                docUid = uid,
-                active = true,
-                expiresAtMillis = null
-            ),
+        val removedUser = com.example.core.auth.evaluateGitHubBetaAccess(
+            email = "removed@example.com",
+            passwordSha256 = passHash,
+            testers = parsed,
             nowMillis = now
         )
-        assertTrue(expiredMissingTimestamp is com.example.core.auth.BetaAccessStatus.Expired)
+        assertTrue(removedUser is com.example.core.auth.BetaAccessStatus.NoAccess)
 
-        val noAccess = com.example.core.auth.evaluateBetaAccess(
-            authUid = uid,
-            email = email,
-            parsed = com.example.core.auth.BetaAccessParsedDoc(
-                docId = uid,
-                exists = false
-            ),
-            nowMillis = now
-        )
-        assertTrue(noAccess is com.example.core.auth.BetaAccessStatus.NoAccess)
-
-        val unauthenticated = com.example.core.auth.evaluateBetaAccess(
-            authUid = " ",
-            email = null,
-            parsed = com.example.core.auth.BetaAccessParsedDoc(
-                docId = uid,
-                exists = true,
-                active = true,
-                expiresAtMillis = now + 1_000L
-            ),
+        val unauthenticated = com.example.core.auth.evaluateGitHubBetaAccess(
+            email = " ",
+            passwordSha256 = "",
+            testers = parsed,
             nowMillis = now
         )
         assertTrue(unauthenticated is com.example.core.auth.BetaAccessStatus.Unauthenticated)

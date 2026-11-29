@@ -1,0 +1,10 @@
+{
+  "testers": [
+    {
+      "email": "tester@example.com",
+      "password": "change-me-password",
+      "active": false,
+      "reason": "Добавьте реальный email, password и установите active: true"
+    }
+  ]
+}
