@@ -1,10 +1,14 @@
 {
   "testers": [
     {
-      "email": "tester@example.com",
-      "password": "change-me-password",
-      "active": false,
-      "reason": "Добавьте реальный email, password и установите active: true"
+      "email": "ivan@gmail.com",
+      "password": "parol_123",
+      "active": true
+    },
+    {
+      "email": "anna@mail.ru",
+      "password": "drugoi_parol",
+      "active": true
     }
   ]
 }
